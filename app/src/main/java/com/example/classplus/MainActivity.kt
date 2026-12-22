@@ -162,7 +162,7 @@ fun Roster(rows: MutableList<Student>, locked: Boolean, setLocked: (Boolean) -> 
         }
         if (tab == 1) {
             Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                T("ستون‌های فایل: ردیف، کد ملی، نام، نام خانوادگی")
+                T("ستون‌های فایل: کد ملی، نام، نام خانوادگی")
                 TextButton({
                     picker.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/octet-stream"))
                 }) { T("باز کردن فایل اکسل", size = 17, color = Accent) }

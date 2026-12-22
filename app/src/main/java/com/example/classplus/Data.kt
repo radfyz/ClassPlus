@@ -96,9 +96,8 @@ fun importXlsx(c: Context, uri: Uri): List<Student> {
             "نام" in h && "پدر" !in h && first < 0 -> first = i
         }
     } else {
-        // no header: (row number,) code, first name, last name
-        val start = if (rows.any { it.size >= 4 }) 1 else 0
-        code = start; first = start + 1; last = start + 2
+        // no header: exactly three columns in this order
+        code = 0; first = 1; last = 2
     }
     return rows.drop(header + 1).map {
         Student(cleanCode(it[code] ?: ""), norm(it[first] ?: ""), norm(it[last] ?: ""))
