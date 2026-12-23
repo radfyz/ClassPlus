@@ -151,6 +151,9 @@ fun App(resumes: Int) {
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     var page by remember { mutableStateOf("") }
+    // The page to go back to when the class list was opened from a link
+    var rosterBack by remember { mutableStateOf("") }
+    fun leaveRoster() { page = rosterBack; rosterBack = "" }
     // Unsaved edits of each class stay here while the app is running
     val drafts = remember { mutableMapOf<String, ClassList>() }
     val history = remember { History() }
@@ -167,11 +170,11 @@ fun App(resumes: Int) {
     }
 
     if (page.isNotEmpty()) {
-        BackHandler { page = "" }
+        BackHandler { if (page == "roster") leaveRoster() else page = "" }
         when (page) {
             "schedule" -> Schedule(drafts, history) { page = "" }
-            "roster" -> Roster(drafts, history) { page = "" }
-            "grades" -> Gradebook(drafts, history) { page = "" }
+            "roster" -> Roster(drafts, history) { leaveRoster() }
+            "grades" -> Gradebook(drafts, history, { rosterBack = "grades"; page = "roster" }) { page = "" }
             else -> Attendance(drafts, history) { page = "" }
         }
         return
@@ -433,7 +436,7 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
         Row(Modifier.fillMaxWidth().padding(12.dp), Arrangement.spacedBy(10.dp)) {
             Pill("بستن", Modifier.weight(1f), onClick = close)
             if (tab == 0 && current != null) {
-                Pill("ثبت", Modifier.weight(1f), !locked) {
+                IconPill(true, Modifier.weight(1f), !locked) {
                     val list = rows.filterNot { it.isBlank }
                     val bad = list.indexOfFirst { it.code.length != 10 || it.first.isBlank() || it.last.isBlank() }
                     val repeated = list.map { it.code }.distinct().size != list.size

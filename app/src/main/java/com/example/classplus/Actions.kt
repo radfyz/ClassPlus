@@ -1,5 +1,6 @@
 package com.example.classplus
 
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
@@ -12,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.Path
@@ -21,9 +23,9 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 
 @Composable
-private fun LineIcon(vararg lines: List<Float>) = Canvas(Modifier.size(20.dp)) {
+private fun LineIcon(vararg lines: List<Float>, color: Color = Accent) = Canvas(Modifier.size(20.dp)) {
     lines.forEach { (x1, y1, x2, y2) ->
-        drawLine(Accent, Offset(size.width * x1, size.height * y1), Offset(size.width * x2, size.height * y2),
+        drawLine(color, Offset(size.width * x1, size.height * y1), Offset(size.width * x2, size.height * y2),
             1.8.dp.toPx(), StrokeCap.Round)
     }
 }
@@ -77,8 +79,8 @@ internal fun NameDialog(initial: String, dismiss: () -> Unit, save: (String) -> 
         onDismissRequest = dismiss,
         title = { T("ویرایش نام", size = 17) },
         text = { OutlinedTextField(name, { name = it }, singleLine = true) },
-        confirmButton = { TextButton({ if (name.isNotBlank() && save(name.trim())) dismiss() }) { T("ذخیره") } },
-        dismissButton = { TextButton(dismiss) { T("لغو") } }
+        confirmButton = { SaveButton { if (name.isNotBlank() && save(name.trim())) dismiss() } },
+        dismissButton = { CancelButton(dismiss) }
     )
 }
 
@@ -136,12 +138,43 @@ internal fun AddButton(label: String, onClick: () -> Unit) =
         LineIcon(listOf(0.5f, 0.12f, 0.5f, 0.88f), listOf(0.12f, 0.5f, 0.88f, 0.5f))
     }
 
+private val Cross = arrayOf(listOf(0.2f, 0.2f, 0.8f, 0.8f), listOf(0.8f, 0.2f, 0.2f, 0.8f))
+private val Tick = arrayOf(listOf(0.12f, 0.52f, 0.4f, 0.8f), listOf(0.4f, 0.8f, 0.88f, 0.22f))
+
 @Composable
-internal fun CancelButton(onClick: () -> Unit) = IconButton(onClick) {
-    LineIcon(listOf(0.2f, 0.2f, 0.8f, 0.8f), listOf(0.8f, 0.2f, 0.2f, 0.8f))
+internal fun CancelButton(onClick: () -> Unit) = IconButton(onClick, Modifier.semantics { contentDescription = "لغو" }) {
+    LineIcon(*Cross)
 }
 
 @Composable
-internal fun SaveButton(onClick: () -> Unit) = IconButton(onClick) {
-    LineIcon(listOf(0.12f, 0.52f, 0.4f, 0.8f), listOf(0.4f, 0.8f, 0.88f, 0.22f))
+internal fun SaveButton(enabled: Boolean = true, onClick: () -> Unit) =
+    IconButton(onClick, Modifier.semantics { contentDescription = "ذخیره" }, enabled = enabled) {
+        LineIcon(*Tick, color = if (enabled) Accent else Color.DarkGray)
+    }
+
+// The same two icons on the wide buttons at the bottom of a page
+@Composable
+internal fun IconPill(save: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) =
+    Button(onClick, modifier.height(48.dp).semantics { contentDescription = if (save) "ذخیره" else "لغو" }, enabled = enabled,
+        colors = ButtonDefaults.buttonColors(containerColor = ButtonFill, contentColor = Ink)) {
+        LineIcon(*(if (save) Tick else Cross), color = if (enabled) Ink else Color.DarkGray)
+    }
+
+// Small rounded check box: blue with a thin white tick when on, grey outline when off
+@Composable
+internal fun TickBox(checked: Boolean) = Canvas(Modifier.size(16.dp)) {
+    val corner = CornerRadius(4.5.dp.toPx())
+    if (checked) {
+        drawRoundRect(Color(0xFF2978D4), cornerRadius = corner)
+        val tick = Path().apply {
+            moveTo(size.width * 0.22f, size.height * 0.50f)
+            lineTo(size.width * 0.44f, size.height * 0.75f)
+            lineTo(size.width * 0.78f, size.height * 0.25f)
+        }
+        drawPath(tick, Color.White, style = Stroke(1.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+    } else {
+        val w = 1.dp.toPx()
+        drawRoundRect(Color(0xFF3C3C3C), Offset(w / 2, w / 2), androidx.compose.ui.geometry.Size(size.width - w, size.height - w),
+            corner, style = Stroke(w))
+    }
 }

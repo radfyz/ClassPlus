@@ -1,5 +1,7 @@
 package com.example.classplus
 
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import android.content.Context
 import android.icu.text.SimpleDateFormat
 import android.icu.util.ULocale
@@ -13,6 +15,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.ClickableText
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -62,7 +68,7 @@ private fun format(n: Double) = show(String.format(Locale.US, "%.2f", n).trimEnd
 private fun today() = SimpleDateFormat("yyyy/MM/dd", ULocale("fa_IR@calendar=persian")).format(Date())
 
 @Composable
-fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, close: () -> Unit) {
+fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoster: () -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     val selection = remember { Selection(context, drafts, history) }
     var renaming by remember { mutableStateOf<Exam?>(null) }
@@ -151,7 +157,7 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, close: ()
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (!ready) Message("ابتدا مدرسه و کلاس را انتخاب کنید")
-            else if (students.isEmpty()) Message("ابتدا در «لیست کلاسی» دانش‌آموزان این کلاس را ثبت کنید")
+            else if (students.isEmpty()) RosterHint(openRoster)
             else if (tab == 0) {
                 if (exams.isEmpty()) Message("هنوز آزمونی ثبت نشده")
                 else LazyColumn {
@@ -185,6 +191,23 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, close: ()
 private fun Message(text: String) =
     Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) { T(text, color = Accent) }
 
+// The empty-class message; only the words "class list" are a link to that page
+@Composable
+private fun RosterHint(open: () -> Unit) {
+    val link = "«لیست کلاسی»"
+    val message = "ابتدا در $link دانش‌آموزان این کلاس را ثبت کنید"
+    val start = message.indexOf(link)
+    val text = buildAnnotatedString {
+        append(message)
+        addStyle(SpanStyle(color = Color(0xFF5B9BF0), textDecoration = TextDecoration.Underline), start, start + link.length)
+    }
+    Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
+        ClickableText(text, style = TextStyle(color = Accent, fontSize = 15.sp, fontFamily = Vazir, textAlign = TextAlign.Center)) {
+            if (it in start until start + link.length) open()
+        }
+    }
+}
+
 @Composable
 private fun NewExam(cancel: () -> Unit, create: (Exam) -> Unit) {
     var title by remember { mutableStateOf("") }
@@ -208,7 +231,7 @@ private fun NewExam(cancel: () -> Unit, create: (Exam) -> Unit) {
             singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
         Spacer(Modifier.weight(1f))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Pill("لغو", Modifier.weight(1f), onClick = cancel)
+            IconPill(false, Modifier.weight(1f), onClick = cancel)
             Pill("ادامه", Modifier.weight(1f), title.isNotBlank() && top > 0) {
                 create(Exam(System.currentTimeMillis(), title.trim(), subject.trim(), date.trim(), top))
             }
@@ -314,8 +337,10 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
                 }
             }
           }
-          if (exists) Row(Modifier.clickable { setShowCode(!codeChecked) }, verticalAlignment = Alignment.CenterVertically) {
-              Checkbox(codeChecked, setShowCode)
+          if (exists) Row(Modifier.height(48.dp).toggleable(codeChecked, role = Role.Checkbox, onValueChange = setShowCode)
+              .padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+              TickBox(codeChecked)
+              Spacer(Modifier.width(10.dp))
               T("نمایش کد ملی", size = 13)
           }
         }
@@ -354,7 +379,7 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
             // In RTL the first button is on the right: previous exam
             RoundButton("▶", previous != null) { previous?.let { go(it) } }
             Pill("بستن", Modifier.weight(1f)) { leave() }
-            Pill("ثبت", Modifier.weight(1f)) {
+            IconPill(true, Modifier.weight(1f)) {
                 if (scores.values.any { wrong(it) })
                     Toast.makeText(context, "نمره‌های قرمز بیشتر از سقف یا نادرست هستند", Toast.LENGTH_LONG).show()
                 else save(exam.copy(scores = filled()))

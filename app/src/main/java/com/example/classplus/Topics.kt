@@ -128,8 +128,8 @@ internal fun TopicsDialog(school: String, className: String, date: String, close
                 TextButton({ listOpen = true }) { T("همهٔ جلسات", size = 13, color = Accent) }
             }
         },
-        confirmButton = { TextButton({ saveLog(context, school, className, date, topics); close() }) { T("ثبت") } },
-        dismissButton = { TextButton(close) { T("انصراف") } }
+        confirmButton = { SaveButton { saveLog(context, school, className, date, topics); close() } },
+        dismissButton = { CancelButton(close) }
     )
 
     if (listOpen) AllSessions(logs.filter { it.school == school }, className, yearOfDate(date)) { listOpen = false }

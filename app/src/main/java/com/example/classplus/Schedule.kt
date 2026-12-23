@@ -79,13 +79,13 @@ private fun SubjectButton(year: Int, school: String, className: String, changed:
             title = { T("نام درس $className", size = 17) },
             text = { Field("نام درس (خالی یعنی بدون درس)", value) { text = it } },
             confirmButton = {
-                TextButton({
+                SaveButton {
                     prefs(context).edit().putString(subjectKey(year, school, className), value.trim()).apply()
                     text = null
                     changed()
-                }) { T("ثبت") }
+                }
             },
-            dismissButton = { TextButton({ text = null }) { T("انصراف") } }
+            dismissButton = { CancelButton { text = null } }
         )
     }
 }
@@ -340,16 +340,16 @@ private fun Timetable(year: Int, school: String, classes: List<String>, history:
                 }
             },
             confirmButton = {
-                TextButton({
+                SaveButton {
                     val w = loadWeek(context, key)
                     if (chosen.isEmpty()) w.remove("c${day}_$i") else w.put("c${day}_$i", chosen)
                     if (chosen.isEmpty() || own.isBlank()) w.remove("s${day}_$i") else w.put("s${day}_$i", own.trim())
                     saveWeek(context, key, w)
                     changes++
                     picking = null
-                }) { T("ثبت") }
+                }
             },
-            dismissButton = { TextButton({ picking = null }) { T("انصراف") } }
+            dismissButton = { CancelButton { picking = null } }
         )
     }
 }
@@ -418,7 +418,7 @@ private fun Bells(year: Int, school: String, close: () -> Unit) {
                 }
             },
             confirmButton = {
-                TextButton({
+                SaveButton(s != null && e != null && e > s) {
                     val delta = e!! - bells[i].second
                     store(bells.mapIndexed { j, b ->
                         when {
@@ -428,9 +428,9 @@ private fun Bells(year: Int, school: String, close: () -> Unit) {
                         }
                     })
                     editing = null
-                }, enabled = s != null && e != null && e > s) { T("ثبت") }
+                }
             },
-            dismissButton = { TextButton({ editing = null }) { T("انصراف") } }
+            dismissButton = { CancelButton { editing = null } }
         )
     }
 }

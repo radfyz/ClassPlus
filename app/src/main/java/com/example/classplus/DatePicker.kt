@@ -74,6 +74,6 @@ internal fun JalaliDatePicker(selected: String, dismiss: () -> Unit, pick: (Stri
             }
         },
         confirmButton = { TextButton({ shown = today.first * 12 + today.second }) { T("ماه جاری") } },
-        dismissButton = { TextButton(dismiss) { T("انصراف") } }
+        dismissButton = { CancelButton(dismiss) }
     )
 }
