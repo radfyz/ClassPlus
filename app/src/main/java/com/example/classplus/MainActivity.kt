@@ -63,8 +63,9 @@ private fun styled(s: String) = buildAnnotatedString {
 }
 
 @Composable
-internal fun Pill(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) =
-    Button(onClick, modifier.height(48.dp), enabled = enabled,
+internal fun Pill(text: String, modifier: Modifier = Modifier, enabled: Boolean = true,
+                  padding: PaddingValues = ButtonDefaults.ContentPadding, onClick: () -> Unit) =
+    Button(onClick, modifier.height(48.dp), enabled = enabled, contentPadding = padding,
         colors = ButtonDefaults.buttonColors(containerColor = ButtonFill, contentColor = Ink)) { T(text) }
 
 class MainActivity : ComponentActivity() {

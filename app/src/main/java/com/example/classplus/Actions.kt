@@ -179,6 +179,30 @@ internal fun TickBox(checked: Boolean) = Canvas(Modifier.size(16.dp)) {
     }
 }
 
+// The share mark; a tap asks whether the picture should be dark or light
+@Composable
+internal fun ThemedShareButton(allowed: () -> Boolean = { true }, web: (() -> Unit)? = null,
+                              share: (dark: Boolean) -> Unit) {
+    var asking by remember { mutableStateOf(false) }
+    ShareButton { if (allowed()) asking = true }
+    if (asking) AlertDialog(
+        onDismissRequest = { asking = false },
+        title = { T("اشتراک‌گذاری تصویر", size = 17) },
+        text = {
+            Column {
+                Pill("تیره", Modifier.fillMaxWidth()) { asking = false; share(true) }
+                Spacer(Modifier.height(8.dp))
+                Pill("روشن", Modifier.fillMaxWidth()) { asking = false; share(false) }
+                if (web != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Pill("صفحه وب برای دانش‌آموزان", Modifier.fillMaxWidth()) { asking = false; web() }
+                }
+            }
+        },
+        confirmButton = { CancelButton { asking = false } }
+    )
+}
+
 // Android's share mark: three dots joined by two lines
 @Composable
 internal fun ShareButton(onClick: () -> Unit) =

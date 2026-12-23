@@ -206,6 +206,10 @@ fun Schedule(drafts: MutableMap<String, ClassList>, history: History, close: () 
             TextButton({ year-- }) { T("▶", color = Accent) }
             Box(Modifier.weight(1f), Alignment.Center) { T("سال تحصیلی $year تا ${year + 1}") }
             TextButton({ year++ }) { T("◀", color = Accent) }
+            val ready = if (allSchools) selection.schools.isNotEmpty() else selection.school.isNotEmpty()
+            if (ready) ThemedShareButton { dark ->
+                shareWeek(context, year, if (allSchools) selection.schools else listOf(selection.school), allSchools, dark)
+            }
         }
         val school = selection.school
         val className = selection.className
@@ -219,13 +223,39 @@ fun Schedule(drafts: MutableMap<String, ClassList>, history: History, close: () 
             } else key(year, school, subjects) { Timetable(year, school, selection.classes, history) }
         }
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!allSchools) Pill("ساعت زنگ‌ها", Modifier.weight(1f), enabled = school.isNotEmpty()) { bellsOpen = true }
+            // Three buttons share the width, so less side padding keeps each label whole
+            val padding = PaddingValues(horizontal = 6.dp)
+            if (!allSchools) Pill("ساعت زنگ‌ها", Modifier.weight(1f), school.isNotEmpty(), padding) { bellsOpen = true }
             Pill(if (allSchools) "یک مدرسه" else "همهٔ مدارس", Modifier.weight(1f),
-                enabled = selection.schools.isNotEmpty()) { allSchools = !allSchools }
-            Pill("بستن", Modifier.weight(1f), onClick = close)
+                enabled = selection.schools.isNotEmpty(), padding = padding) { allSchools = !allSchools }
+            Pill("بستن", Modifier.weight(1f), padding = padding, onClick = close)
         }
         if (bellsOpen && school.isNotEmpty()) Bells(year, school) { bellsOpen = false }
     }
+}
+
+// One school's timetable, or every school's in one table, as a picture
+private fun shareWeek(context: Context, year: Int, schools: List<String>, all: Boolean, dark: Boolean) {
+    val weeks = schools.map { it to loadWeek(context, weekKey(year, it)) }
+    val columns = weeks.maxOfOrNull { (_, week) -> Days.indices.maxOf { periodCount(week, it) } } ?: DEFAULT_PERIODS
+    val cells = Days.indices.map { day ->
+        List(columns) { i ->
+            weeks.flatMap { (school, week) ->
+                val className = if (i < periodCount(week, day)) week.optString("c${day}_$i") else ""
+                if (className.isEmpty()) emptyList() else {
+                    val subject = week.optString("s${day}_$i").ifEmpty { loadSubject(context, year, school, className) }
+                    listOfNotNull(
+                        CellLine(className, false),
+                        if (subject.isEmpty()) null else CellLine(subject, true),
+                        if (all) CellLine(school, true) else null)
+                }
+            }
+        }
+    }
+    shareTimetable(context,
+        listOf("برنامهٔ هفتگی · " + if (all) "همهٔ مدارس" else schools.first(),
+            "سال تحصیلی ${faNumber(year)} تا ${faNumber(year + 1)}"),
+        Days, cells, dark)
 }
 
 // The same table holding every school's lessons, for viewing only

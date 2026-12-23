@@ -9,13 +9,26 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.text.TextPaint
 import android.text.TextUtils
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
 import java.io.File
+import java.security.MessageDigest
+import java.security.SecureRandom
+import org.json.JSONArray
+import org.json.JSONObject
+
+// Colors of a shared picture: dark like the app, or light for printing
+internal class Palette(val page: Int, val ink: Int, val band: Int, val rule: Int, val soft: Int)
+
+private fun palette(dark: Boolean) =
+    if (dark) Palette(Color.BLACK, Color.rgb(245, 245, 245), Color.rgb(32, 32, 32), Color.rgb(72, 72, 72), Color.rgb(158, 158, 158))
+    else Palette(Color.WHITE, Color.BLACK, Color.rgb(242, 242, 242), Color.rgb(190, 190, 190), Color.rgb(100, 100, 100))
 
 // Draws the whole score list as one picture (right to left) and opens Android's share sheet.
 // Each row is a student (name or national code, as nameHeader says) and the score as shown.
-fun shareScores(context: Context, titles: List<String>, nameHeader: String, rows: List<Pair<String, String>>) {
+fun shareScores(context: Context, titles: List<String>, nameHeader: String, rows: List<Pair<String, String>>, dark: Boolean) {
+    val colors = palette(dark)
     val width = 1080
     val margin = 40f
     val line = 64f
@@ -24,14 +37,14 @@ fun shareScores(context: Context, titles: List<String>, nameHeader: String, rows
     val height = (top + (rows.size + 1) * row + margin).toInt()
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565)
     val canvas = Canvas(bitmap)
-    canvas.drawColor(Color.WHITE)
+    canvas.drawColor(colors.page)
     val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = ResourcesCompat.getFont(context, R.font.vazirmatn_text)
-        color = Color.BLACK
+        color = colors.ink
         textAlign = Paint.Align.CENTER
     }
-    val fill = Paint().apply { color = Color.rgb(242, 242, 242) }
-    val rule = Paint().apply { color = Color.rgb(190, 190, 190); strokeWidth = 2f }
+    val fill = Paint().apply { color = colors.band }
+    val rule = Paint().apply { color = colors.rule; strokeWidth = 2f }
 
     fun write(value: String, center: Float, y: Float, room: Float, size: Float) {
         text.textSize = size
@@ -60,16 +73,140 @@ fun shareScores(context: Context, titles: List<String>, nameHeader: String, rows
     canvas.drawLine(left, bottom, right, bottom, rule)
     for (x in listOf(left, nameStart, numberStart, right)) canvas.drawLine(x, top, x, bottom, rule)
 
+    send(context, bitmap, "scores.png", "اشتراک‌گذاری نمره‌ها")
+}
+
+// One lesson written inside a timetable cell
+internal class CellLine(val text: String, val soft: Boolean)
+
+// Draws the weekly timetable right to left: days are rows, the day names on the right.
+// cells[day][period] holds the lines of that cell, empty when there is no lesson.
+internal fun shareTimetable(context: Context, titles: List<String>, days: List<String>,
+                            cells: List<List<List<CellLine>>>, dark: Boolean) {
+    val colors = palette(dark)
+    val columns = cells.maxOf { it.size }
+    val margin = 40f
+    val dayWidth = 170f
+    val width = maxOf(1080, (2 * margin + dayWidth).toInt() + columns * 180)
+    val cell = (width - 2 * margin - dayWidth) / columns
+    val line = 64f
+    val header = 72f
+    val textLine = 44f
+    val top = margin + titles.size * line + 24f
+    val heights = cells.map { day -> maxOf(120f, (day.maxOfOrNull { it.size } ?: 0) * textLine + 28f) }
+    val bottom = top + header + heights.sum()
+    val bitmap = Bitmap.createBitmap(width, (bottom + margin).toInt(), Bitmap.Config.RGB_565)
+    val canvas = Canvas(bitmap)
+    canvas.drawColor(colors.page)
+    val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = ResourcesCompat.getFont(context, R.font.vazirmatn_text)
+        textAlign = Paint.Align.CENTER
+    }
+    val fill = Paint().apply { color = colors.band }
+    val rule = Paint().apply { color = colors.rule; strokeWidth = 2f }
+
+    fun write(value: String, center: Float, y: Float, room: Float, size: Float, color: Int = colors.ink) {
+        text.textSize = size
+        text.color = color
+        val fitted = TextUtils.ellipsize(value, text, room, TextUtils.TruncateAt.END).toString()
+        canvas.drawText(fitted, center, y - (text.ascent() + text.descent()) / 2, text)
+    }
+    titles.forEachIndexed { i, title ->
+        write(title, width / 2f, margin + i * line + line / 2, width - 2 * margin, if (i == 0) 42f else 36f)
+    }
+
+    val left = margin
+    val right = width - margin
+    val dayStart = right - dayWidth
+    canvas.drawRect(left, top, right, top + header, fill)
+    canvas.drawRect(dayStart, top, right, bottom, fill)
+    write("روز", dayStart + dayWidth / 2, top + header / 2, dayWidth - 16f, 32f)
+    for (i in 0 until columns)
+        write("زنگ ${faNumber(i + 1)}", dayStart - (i + 0.5f) * cell, top + header / 2, cell - 16f, 32f)
+
+    var y = top + header
+    cells.forEachIndexed { day, periods ->
+        val height = heights[day]
+        canvas.drawLine(left, y, right, y, rule)
+        write(days[day], dayStart + dayWidth / 2, y + height / 2, dayWidth - 16f, 32f)
+        periods.forEachIndexed { i, lines ->
+            val start = y + (height - lines.size * textLine) / 2
+            lines.forEachIndexed { j, l ->
+                write(l.text, dayStart - (i + 0.5f) * cell, start + (j + 0.5f) * textLine, cell - 12f,
+                    if (l.soft) 26f else 32f, if (l.soft) colors.soft else colors.ink)
+            }
+        }
+        y += height
+    }
+    canvas.drawLine(left, top, right, top, rule)
+    canvas.drawLine(left, bottom, right, bottom, rule)
+    for (i in 0..columns) canvas.drawLine(left + i * cell, top, left + i * cell, bottom, rule)
+    canvas.drawLine(right, top, right, bottom, rule)
+
+    send(context, bitmap, "schedule.png", "اشتراک‌گذاری برنامه")
+}
+
+private const val ROUNDS = 20000
+
+private fun sha256(vararg parts: ByteArray): ByteArray =
+    MessageDigest.getInstance("SHA-256").run { parts.forEach { update(it) }; digest() }
+
+private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(java.util.Locale.US, it.toInt() and 255) }
+
+// A web page where each student sees only their own score by entering the national code.
+// Every record is locked with a key made from that code; assets/grades.html opens it the same way.
+// Each row is national code, name and the score as shown.
+internal fun shareGradePage(context: Context, titles: List<String>, rows: List<Triple<String, String, String>>) {
+    val salt = hex(ByteArray(16).also { SecureRandom().nextBytes(it) })
+    val saltBytes = salt.toByteArray()
+    val records = JSONObject()
+    var missing = 0
+    rows.forEach { (rawCode, name, score) ->
+        val digits = latinDigits(rawCode).filter { it.isDigit() }
+        if (digits.length !in 8..10) {
+            missing++
+            return@forEach
+        }
+        var key = sha256(digits.padStart(10, '0').toByteArray(), saltBytes)
+        repeat(ROUNDS) { key = sha256(key, saltBytes) }
+        val plain = JSONObject().put("n", name).put("s", score).toString().toByteArray()
+        var pad = ByteArray(0)
+        val box = ByteArray(plain.size) { i ->
+            if (i % 32 == 0) pad = sha256(key, byteArrayOf(1, (i / 32).toByte()))
+            (plain[i].toInt() xor pad[i % 32].toInt()).toByte()
+        }
+        records.put(hex(sha256(key, byteArrayOf(0))), hex(box))
+    }
+    if (records.length() == 0) {
+        Toast.makeText(context, "هیچ دانش‌آموزی کد ملی ندارد", Toast.LENGTH_LONG).show()
+        return
+    }
+    if (missing > 0)
+        Toast.makeText(context, "${faNumber(missing)} دانش‌آموز بدون کد ملی در صفحه نیستند", Toast.LENGTH_LONG).show()
+    val data = JSONObject().put("salt", salt).put("rounds", ROUNDS)
+        .put("titles", JSONArray(titles)).put("records", records)
+    val page = context.assets.open("grades.html").bufferedReader().use { it.readText() }
+        .replace("/*DATA*/null", data.toString().replace("<", "\\u003c"))
+    val file = File(File(context.cacheDir, "share").apply { mkdirs() }, "grades.html")
+    file.writeText(page)
+    sendFile(context, file, "text/html", "اشتراک‌گذاری صفحهٔ نمره‌ها")
+}
+
+private fun send(context: Context, bitmap: Bitmap, name: String, chooser: String) {
     val folder = File(context.cacheDir, "share").apply { mkdirs() }
-    val file = File(folder, "scores.png")
+    val file = File(folder, name)
     file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     bitmap.recycle()
+    sendFile(context, file, "image/png", chooser)
+}
+
+private fun sendFile(context: Context, file: File, mime: String, chooser: String) {
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.share", file)
     val send = Intent(Intent.ACTION_SEND).apply {
-        type = "image/png"
+        type = mime
         putExtra(Intent.EXTRA_STREAM, uri)
         clipData = ClipData.newRawUri("", uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    context.startActivity(Intent.createChooser(send, "اشتراک‌گذاری نمره‌ها"))
+    context.startActivity(Intent.createChooser(send, chooser))
 }
