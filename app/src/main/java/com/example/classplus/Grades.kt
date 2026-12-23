@@ -48,28 +48,6 @@ private enum class Sort(val title: String) {
 data class Exam(val id: Long, val title: String, val subject: String, val date: String,
                 val max: Double, val scores: Map<String, String> = emptyMap())
 
-private fun loadExams(c: Context, key: String): List<Exam> {
-    val a = JSONArray(c.getSharedPreferences("class", 0).getString(key, "[]"))
-    return List(a.length()) { i ->
-        val o = a.getJSONObject(i)
-        val s = o.getJSONObject("s")
-        Exam(o.getLong("id"), o.getString("t"), o.getString("u"), o.getString("d"), o.getDouble("m"),
-            s.keys().asSequence().associateWith { s.getString(it) })
-    }
-}
-
-private fun saveExams(c: Context, key: String, exams: List<Exam>) {
-    val a = JSONArray()
-    exams.forEach { e ->
-        val s = JSONObject()
-        e.scores.forEach { (code, value) -> s.put(code, value) }
-        a.put(JSONObject().put("id", e.id).put("t", e.title).put("u", e.subject)
-            .put("d", e.date).put("m", e.max).put("s", s))
-    }
-    c.getSharedPreferences("class", 0).edit().putString(key, a.toString()).apply()
-}
-
-// Accepts Persian digits, and / or , as the decimal mark
 private fun cleanScore(s: String): String {
     val t = latinDigits(s).map { if (it in "٫/,،") '.' else it }.filter { it in '0'..'9' || it == '.' }.joinToString("")
     return if (t.count { it == '.' } > 1) t.dropLast(1) else t.take(5)
@@ -79,9 +57,6 @@ private fun show(value: String) =
     value.map { if (it in '0'..'9') '۰' + (it - '0') else if (it == '.') '٫' else it }.joinToString("")
 
 private fun format(n: Double) = show(String.format(Locale.US, "%.2f", n).trimEnd('0').trimEnd('.'))
-
-private fun renameExam(c: Context, key: String, id: Long, title: String) =
-    saveExams(c, key, loadExams(c, key).map { if (it.id == id) it.copy(title = title) else it })
 
 private fun today() = SimpleDateFormat("yyyy/MM/dd", ULocale("fa_IR@calendar=persian")).format(Date())
 
@@ -114,8 +89,8 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, close: ()
         NameDialog(e.title, { renaming = null }) { new ->
             val key = examsKey
             if (new != e.title) {
-                renameExam(context, key, e.id, new)
-                history.add { _, forward -> renameExam(context, key, e.id, if (forward) new else e.title); true }
+                renameExam(context, e.id, new)
+                history.add { _, forward -> renameExam(context, e.id, if (forward) new else e.title); true }
                 exams = loadExams(context, key)
             }
             true

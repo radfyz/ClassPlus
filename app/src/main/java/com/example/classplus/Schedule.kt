@@ -97,7 +97,7 @@ private fun currentSchoolYear(): Int {
     return schoolYear(c.get(android.icu.util.Calendar.YEAR), c.get(android.icu.util.Calendar.MONTH) + 1)
 }
 
-private fun prefs(c: Context) = c.getSharedPreferences("class", 0)
+private fun prefs(c: Context) = store(c)
 private fun weekKey(year: Int, school: String) = "week:$year$SEP$school"
 private fun bellKey(year: Int, school: String) = "bells:$year$SEP$school"
 private fun loadWeek(c: Context, key: String) = JSONObject(prefs(c).getString(key, "{}") ?: "{}")

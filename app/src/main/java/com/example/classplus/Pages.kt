@@ -35,10 +35,6 @@ internal fun PageHeader(title: String, selection: Selection, history: History, e
     }
 }
 
-// Saved as { date: { national code: "a" (absent) or "l" (late) } }; anyone not listed was present
-private fun loadAttendance(c: Context, key: String) =
-    JSONObject(c.getSharedPreferences("class", 0).getString(key, "{}") ?: "{}")
-
 @Composable
 fun Attendance(drafts: MutableMap<String, ClassList>, history: History, close: () -> Unit) {
     val context = LocalContext.current
@@ -62,7 +58,7 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, close: (
     fun mark(code: String, status: String) {
         if (status.isEmpty()) day.remove(code) else day.put(code, status)
         all.put(date, day)
-        context.getSharedPreferences("class", 0).edit().putString(storeKey, all.toString()).apply()
+        setAttendance(context, storeKey, date, code, status)
         changes++
     }
     fun yearOf(d: String) = schoolYear(d.substring(0, 4).toInt(), d.substring(5, 7).toInt())

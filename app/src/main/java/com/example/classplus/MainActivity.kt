@@ -77,6 +77,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        migrateToRoom(this)
+        migrateSettings(this)
         migrateSubjects(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
@@ -156,7 +158,7 @@ fun App(resumes: Int) {
     // From the home page, go straight to attendance of the lesson in progress, once per lesson
     LaunchedEffect(resumes) {
         val lesson = currentLesson(context) ?: return@LaunchedEffect
-        val prefs = context.getSharedPreferences("class", 0)
+        val prefs = store(context)
         if (page.isNotEmpty() || prefs.getString("autoLesson", "") == lesson.id) return@LaunchedEffect
         prefs.edit().putString("school", lesson.school)
             .putString("className:${lesson.school}", lesson.className)
@@ -234,7 +236,7 @@ class Selection(private val context: Context, private val drafts: MutableMap<Str
 
     // Moves a saved value to a new key, or removes it when "to" is null
     private fun move(from: String, to: String?) {
-        val prefs = context.getSharedPreferences("class", 0)
+        val prefs = store(context)
         val value = prefs.getString(from, null) ?: return
         val editor = prefs.edit().remove(from)
         if (to != null) editor.putString(to, value)
@@ -245,10 +247,8 @@ class Selection(private val context: Context, private val drafts: MutableMap<Str
     private fun moveClass(fromSchool: String, from: String, toSchool: String?, to: String) {
         val old = studentsKey(fromSchool, from)
         val new = toSchool?.let { studentsKey(it, to) }
-        move(old, new)
+        moveClassData(context, fromSchool, from, toSchool, to)
         moveSubjects(context, fromSchool, from, toSchool, to)
-        move("exams:$fromSchool\u001F$from", toSchool?.let { "exams:$it\u001F$to" })
-        move("attendance:$fromSchool\u001F$from", toSchool?.let { "attendance:$it\u001F$to" })
         // A renamed school moves its timetables as a whole
         if (toSchool == fromSchool) renameInWeeks(context, fromSchool, from, to)
         else if (toSchool == null) renameInWeeks(context, fromSchool, from, null)
