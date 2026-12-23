@@ -143,7 +143,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
                 LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp),
                         state = rememberLazyListState(month)) {
                     items(MONTHS.size) { m ->
-                        Column(Modifier.padding(bottom = 12.dp).border(1.dp, Color(0xFF3A3A38))) {
+                        Column(Modifier.padding(bottom = 12.dp).border(1.dp, Line)) {
                             T(MONTHS[m], Modifier.fillMaxWidth().background(ButtonFill).padding(6.dp).wrapContentWidth(), 17)
                             Row {
                                 TableCell(Modifier.width(48.dp)) { T("هفته", size = 11) }
@@ -152,7 +152,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
                                 Spacer(Modifier.width(36.dp))
                             }
                             WEEKS.forEachIndexed { w, week ->
-                                Row(Modifier.border(0.5.dp, Color(0xFF333331)).height(IntrinsicSize.Min)) {
+                                Row(Modifier.border(0.5.dp, Line).height(IntrinsicSize.Min)) {
                                     TableCell(Modifier.width(48.dp).fillMaxHeight()) { T(week, size = 12) }
                                     Column(Modifier.weight(1f)) {
                                         repeat(plan.perWeek) { n ->

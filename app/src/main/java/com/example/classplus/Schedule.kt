@@ -321,7 +321,7 @@ private fun AllSchoolsTimetable(year: Int, schools: List<String>, schoolFirst: B
                   val empty = weeks.all { (_, week) ->
                       i >= periodCount(week, day) || week.optString("c${day}_$i").isEmpty()
                   }
-                  Cell(1f, if (empty) Color(0xFF2C2C2A) else Color.Transparent) {
+                  Cell(1f, if (empty) ButtonFill else Color.Transparent) {
                     // Long school names wrap, so every line is centred
                     ProvideTextStyle(TextStyle(textAlign = TextAlign.Center)) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {

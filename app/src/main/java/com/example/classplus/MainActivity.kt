@@ -60,11 +60,14 @@ import kotlinx.coroutines.launch
 
 internal val Vazir = FontFamily(Font(R.font.vazirmatn_text))
 private val Numbers = FontFamily(Font(R.font.vazirmatn_numeric))
-internal val ButtonFill = Color(0xFF2C2C2A)
-internal val Ink = Color(0xFFF0EFEB)
-internal val Accent = Color(0xFF9E9E9E)   // pale grey, no pink
-internal val SoftLine = Color(0x24FFFFFF)
-private val PageBg = Color(0xFF151515)   // background of the right-menu pages
+private fun themed(dark: Long, light: Long) = Color(if (Look.light) light else dark)
+internal val ButtonFill get() = themed(0xFF2C2C2A, 0xFFE4E3DE)
+internal val Ink get() = themed(0xFFF0EFEB, 0xFF1C1C1A)
+internal val Accent get() = Look.accentColor
+internal val SoftLine get() = themed(0x24FFFFFF, 0x24000000)
+internal val HeaderFill get() = themed(0xFF1A1A18, 0xFFECEBE6)
+internal val Line get() = themed(0xFF333331, 0xFFD5D4CF)
+private val PageBg get() = themed(0xFF151515, 0xFFF7F6F2)   // background of the right-menu pages
 
 // Letters are Vazir Regular; every run of digits gets the bold number font
 private fun styled(s: String) = buildAnnotatedString {
@@ -81,6 +84,8 @@ internal fun Pill(text: String, modifier: Modifier = Modifier, enabled: Boolean 
         colors = ButtonDefaults.buttonColors(containerColor = ButtonFill, contentColor = Ink)) { T(text) }
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(base: android.content.Context) = super.attachBaseContext(Look.load(base))
+
     // Goes up every time the app comes to the front
     private var resumes by mutableStateOf(0)
 
@@ -95,11 +100,12 @@ class MainActivity : ComponentActivity() {
         migrateSettings(this)
         migrateSubjects(this)
         CalendarChoice.load(this)
+        Look.paintWindow(this, PageBg)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(
+            MaterialTheme(colorScheme = (if (Look.light) lightColorScheme() else darkColorScheme()).copy(
                 primary = Accent, background = PageBg, surface = PageBg,
-                surfaceContainerHigh = Color(0xFF20201E),
-                surfaceContainerLow = Color(0xFF1A1A18), onSurface = Ink, onBackground = Ink)) {
+                surfaceContainerHigh = themed(0xFF20201E, 0xFFFFFFFF),
+                surfaceContainerLow = HeaderFill, onSurface = Ink, onBackground = Ink)) {
                 CompositionLocalProvider(
                     LocalLayoutDirection provides LayoutDirection.Rtl,
                     LocalTextStyle provides TextStyle(fontFamily = Vazir)
@@ -166,10 +172,10 @@ private fun GridIcon(tick: Boolean, color: Color = Ink) = Canvas(Modifier.size(2
 // The pages of the right menu as icon-only tabs: a rounded bar with the open page raised out of it
 @Composable
 private fun PageTabs(page: String, open: (String) -> Unit) {
-    val outline = Color(0xFF333331)
+    val outline = Line
     val shape = RoundedCornerShape(12.dp)
     Box(Modifier.fillMaxWidth().padding(top = 8.dp), Alignment.Center) {
-        Row(Modifier.background(Color(0xFF1A1A18), shape).border(1.dp, outline, shape)) {
+        Row(Modifier.background(HeaderFill, shape).border(1.dp, outline, shape)) {
             listOf("schedule" to "برنامهٔ هفتگی", "plan" to "طرح درس", "roster" to "لیست کلاسی",
                 "attendance" to "حضور و غیاب", "grades" to "دفتر نمره").forEach { (id, title) ->
                 val selected = page == id
@@ -399,6 +405,8 @@ private fun SettingsButton(onClick: () -> Unit) {
 private fun SettingsDialog(close: () -> Unit) {
     val context = LocalContext.current
     var photoList by remember { mutableStateOf(false) }
+    var look by rememberSaveable { mutableStateOf(false) }
+    if (look) LookDialog { look = false }
     if (photoList) ExamPhotosDialog { photoList = false }
     AlertDialog(
         onDismissRequest = close,
@@ -415,6 +423,11 @@ private fun SettingsDialog(close: () -> Unit) {
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp), 0.5.dp, SoftLine)
                 TextButton({ photoList = true }) { T("حذف عکس‌های یک آزمون") }
+                TextButton({ look = true }) {
+                    PaletteIcon()
+                    Spacer(Modifier.width(8.dp))
+                    T("نمای برنامه")
+                }
             }
         },
         confirmButton = { CancelButton(close) }
@@ -638,7 +651,7 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
                 }) { T("باز کردن فایل اکسل", size = 17, color = Accent) }
             }
         } else {
-            Row(Modifier.padding(horizontal = 8.dp).padding(top = 12.dp).height(44.dp).background(Color(0xFF1A1A18))) {
+            Row(Modifier.padding(horizontal = 8.dp).padding(top = 12.dp).height(44.dp).background(HeaderFill)) {
                 Cell(0.6f) { T("ردیف", size = 13) }
                 Cell(1.5f) { T("کد ملی", size = 13) }
                 Cell(1f) { T("نام", size = 13) }
@@ -758,7 +771,7 @@ internal fun PickerBox(names: List<String>, selected: String, title: String, add
                     BasicTextField(
                         name, { name = it },
                         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
-                            .background(Color(0xFF1A1A18)).padding(12.dp).focusRequester(requester),
+                            .background(HeaderFill).padding(12.dp).focusRequester(requester),
                         singleLine = true,
                         textStyle = TextStyle(color = Ink, fontFamily = Vazir, fontSize = 15.sp),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
