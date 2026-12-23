@@ -324,6 +324,18 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
                     }
                 }
             }
+            if (exists) ShareButton {
+                if (scores.values.any { wrong(it) })
+                    Toast.makeText(context, "نمره‌های قرمز بیشتر از سقف یا نادرست هستند", Toast.LENGTH_LONG).show()
+                else shareScores(context,
+                    listOf(heading, listOf(exam.title, exam.subject).filter { it.isNotEmpty() }.joinToString(" - "),
+                        "${exam.date}  |  نمره از ${format(exam.max)}"),
+                    // Every student, in the chosen order, whatever the search box shows
+                    list.map { s ->
+                        val v = scores[s.code] ?: ""
+                        "${s.first} ${s.last}" to if (v == ABSENT) "غایب" else if (v.isEmpty()) "-" else show(v)
+                    })
+            }
             if (exists) TrashButton { ask = "delete" }
         }
         SearchBox(query) { query = it }

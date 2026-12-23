@@ -178,3 +178,16 @@ internal fun TickBox(checked: Boolean) = Canvas(Modifier.size(16.dp)) {
             corner, style = Stroke(w))
     }
 }
+
+// Android's share mark: three dots joined by two lines
+@Composable
+internal fun ShareButton(onClick: () -> Unit) =
+    IconButton(onClick, Modifier.semantics { contentDescription = "اشتراک‌گذاری" }) {
+        Canvas(Modifier.size(20.dp)) {
+            fun at(x: Float, y: Float) = Offset(size.width * x, size.height * y)
+            val w = 1.8.dp.toPx()
+            drawLine(Accent, at(0.22f, 0.5f), at(0.76f, 0.18f), w, StrokeCap.Round)
+            drawLine(Accent, at(0.22f, 0.5f), at(0.76f, 0.82f), w, StrokeCap.Round)
+            for (p in listOf(at(0.22f, 0.5f), at(0.76f, 0.18f), at(0.76f, 0.82f))) drawCircle(Accent, size.width * 0.15f, p)
+        }
+    }

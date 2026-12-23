@@ -20,8 +20,8 @@ android {
         //   MINOR: new features that keep everything working as before
         //   PATCH: bug fixes only
         // versionCode must always go up; it is MAJOR*10000 + MINOR*100 + PATCH (1.3.0 -> 10300).
-        versionCode = 12400
-        versionName = "1.24.0"
+        versionCode = 12500
+        versionName = "1.25.0"
     }
 
     // The same key on every build, so a new version installs over the old one
@@ -63,4 +63,5 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.9.0")
+    implementation("androidx.core:core:1.13.1")
 }
