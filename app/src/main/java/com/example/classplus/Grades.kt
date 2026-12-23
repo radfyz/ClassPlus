@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -30,10 +31,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.Collator
 import java.util.Date
 import java.util.Locale
 
 private const val ABSENT = "غ"
+
+private enum class Sort(val title: String) {
+    FAMILY("نام خانوادگی"), HIGH("نمره، زیاد به کم"), LOW("نمره، کم به زیاد"), LIST("ترتیب لیست کلاسی")
+}
 
 data class Exam(val id: Long, val title: String, val subject: String, val date: String,
                 val max: Double, val scores: Map<String, String> = emptyMap())
@@ -70,12 +76,18 @@ private fun show(value: String) =
 
 private fun format(n: Double) = show(String.format(Locale.US, "%.2f", n).trimEnd('0').trimEnd('.'))
 
+private fun renameExam(c: Context, key: String, id: Long, title: String) =
+    saveExams(c, key, loadExams(c, key).map { if (it.id == id) it.copy(title = title) else it })
+
 private fun today() = SimpleDateFormat("yyyy/MM/dd", ULocale("fa_IR@calendar=persian")).format(Date())
 
 @Composable
-fun Gradebook(close: () -> Unit) {
+fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, close: () -> Unit) {
     val context = LocalContext.current
-    val selection = remember { Selection(context) }
+    val selection = remember { Selection(context, drafts, history) }
+    var renaming by remember { mutableStateOf<Exam?>(null) }
+    var deleting by remember { mutableStateOf<Exam?>(null) }
+    var sort by remember { mutableStateOf(Sort.FAMILY) }
     val school = selection.school
     val className = selection.className
     val ready = school.isNotEmpty() && className.isNotEmpty()
@@ -83,16 +95,39 @@ fun Gradebook(close: () -> Unit) {
     val students = remember(school, className) {
         if (ready) openClass(context, studentsKey(school, className)) else emptyList()
     }
-    var exams by remember(school, className) { mutableStateOf(if (ready) loadExams(context, examsKey) else emptyList()) }
+    var exams by remember(school, className, history.version) { mutableStateOf(if (ready) loadExams(context, examsKey) else emptyList()) }
     var tab by remember { mutableStateOf(0) }
     var creating by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Exam?>(null) }
     var student by remember { mutableStateOf<Student?>(null) }
 
+    fun store(list: List<Exam>) {
+        exams = list
+        saveExams(context, examsKey, list)
+    }
+    renaming?.let { e ->
+        NameDialog(e.title, { renaming = null }) { new ->
+            val key = examsKey
+            if (new != e.title) {
+                renameExam(context, key, e.id, new)
+                history.add { _, forward -> renameExam(context, key, e.id, if (forward) new else e.title); true }
+                exams = loadExams(context, key)
+            }
+            true
+        }
+    }
+    deleting?.let { e ->
+        ConfirmDialog("این آزمون و نمره‌هایش حذف شود؟", { deleting = null }) {
+            history.clear()
+            store(exams.filterNot { it.id == e.id })
+        }
+    }
+    val heading = "$school  |  $className"
+
     val exam = editing
     val shown = student
     if (exam != null) {
-        ScoreSheet(exam, students, exams.any { it.id == exam.id },
+        ScoreSheet(heading, sort, { sort = it }, exam, students, exams.any { it.id == exam.id },
             save = { saved ->
                 exams = if (exams.any { it.id == saved.id }) exams.map { if (it.id == saved.id) saved else it }
                         else exams + saved
@@ -100,6 +135,7 @@ fun Gradebook(close: () -> Unit) {
                 editing = null
             },
             delete = {
+                history.clear()
                 exams = exams.filterNot { it.id == exam.id }
                 saveExams(context, examsKey, exams)
                 editing = null
@@ -112,15 +148,19 @@ fun Gradebook(close: () -> Unit) {
         return
     }
     if (shown != null) {
-        StudentGrades(shown, exams) { student = null }
+        StudentGrades(heading, shown, exams) { student = null }
         return
     }
 
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        T("دفتر نمره", Modifier.padding(16.dp), 19)
-        PickerBox(selection.schools, school, "نام دبیرستان", "افزودن دبیرستان...") { selection.chooseSchool(it) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            T("دفتر نمره", Modifier.weight(1f).padding(16.dp), 19)
+        }
+        PickerBox(selection.schools, school, "نام دبیرستان", "افزودن دبیرستان...",
+            selection::renameSchool, selection::deleteSchool) { selection.chooseSchool(it) }
         if (school.isNotEmpty()) key(school) {
-            PickerBox(selection.classes, className, "نام کلاس", "افزودن کلاس...") { selection.chooseClass(it) }
+            PickerBox(selection.classes, className, "نام کلاس", "افزودن کلاس...",
+                selection::renameClass, selection::deleteClass) { selection.chooseClass(it) }
         }
         TabRow(tab) {
             listOf("آزمون‌ها", "دانش‌آموزان").forEachIndexed { i, title ->
@@ -134,9 +174,13 @@ fun Gradebook(close: () -> Unit) {
                 if (exams.isEmpty()) Message("هنوز آزمونی ثبت نشده")
                 else LazyColumn {
                     items(exams.reversed()) { e ->
-                        Column(Modifier.fillMaxWidth().clickable { editing = e }.padding(16.dp)) {
-                            T(listOf(e.title, e.subject).filter { it.isNotEmpty() }.joinToString(" - "))
-                            T("${e.date}  |  از ${format(e.max)}", size = 12, color = Accent)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f).clickable { editing = e }.padding(16.dp)) {
+                                T(listOf(e.title, e.subject).filter { it.isNotEmpty() }.joinToString(" - "))
+                                T("${e.date}  |  از ${format(e.max)}", size = 12, color = Accent)
+                            }
+                            EditButton { renaming = e }
+                            TrashButton { deleting = e }
                         }
                         HorizontalDivider(thickness = 0.5.dp, color = SoftLine)
                     }
@@ -185,7 +229,7 @@ private fun NewExam(cancel: () -> Unit, create: (Exam) -> Unit) {
 }
 
 @Composable
-private fun ScoreSheet(exam: Exam, students: List<Student>, exists: Boolean,
+private fun ScoreSheet(heading: String, sort: Sort, setSort: (Sort) -> Unit, exam: Exam, students: List<Student>, exists: Boolean,
                        save: (Exam) -> Unit, delete: () -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
@@ -196,13 +240,47 @@ private fun ScoreSheet(exam: Exam, students: List<Student>, exists: Boolean,
     fun leave() { if (!exists || filled() != exam.scores) ask = "leave" else close() }
     BackHandler { leave() }
 
+    // The order is worked out only when a sort is picked, so rows do not jump while typing
+    var round by remember { mutableStateOf(0) }
+    var menu by remember { mutableStateOf(false) }
+    val list = remember(sort, round, students) {
+        val collator = Collator.getInstance(Locale("fa"))
+        val byName = Comparator<Student> { a, b ->
+            val family = collator.compare(a.last, b.last)
+            if (family != 0) family else collator.compare(a.first, b.first)
+        }
+        fun score(s: Student) = scores[s.code]?.toDoubleOrNull()
+        when (sort) {
+            Sort.LIST -> students
+            Sort.FAMILY -> students.sortedWith(byName)
+            // Absent and empty scores always go last
+            Sort.HIGH, Sort.LOW -> students.sortedWith(
+                compareBy<Student> { score(it) == null }
+                    .thenBy { s -> (score(s) ?: 0.0).let { if (sort == Sort.HIGH) -it else it } }
+                    .then(byName)
+            )
+        }
+    }
+    val listState = rememberLazyListState()
+    LaunchedEffect(sort, round) { listState.scrollToItem(0) }
+
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+        T(heading, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp), 15, Accent)
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             T("${exam.title} (از ${format(exam.max)})", Modifier.weight(1f).padding(vertical = 16.dp), 17)
-            if (exists) TextButton({ ask = "delete" }) { T("حذف آزمون", color = Accent) }
+            if (exists) TrashButton { ask = "delete" }
         }
-        LazyColumn(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-            itemsIndexed(students, key = { _, s -> s.code }) { i, s ->
+        Box(Modifier.padding(horizontal = 8.dp)) {
+            TextButton({ menu = true }) { T("مرتب‌سازی: ${sort.title} ▼", size = 13) }
+            DropdownMenu(menu, { menu = false }) {
+                Sort.values().forEach { option ->
+                    DropdownMenuItem(text = { T(option.title) },
+                        onClick = { menu = false; setSort(option); round++ })
+                }
+            }
+        }
+        LazyColumn(Modifier.weight(1f).padding(horizontal = 8.dp), state = listState) {
+            itemsIndexed(list, key = { _, s -> s.code }) { i, s ->
                 val value = scores[s.code] ?: ""
                 val absent = value == ABSENT
                 Row(Modifier.height(52.dp)) {
@@ -249,7 +327,7 @@ private fun ScoreSheet(exam: Exam, students: List<Student>, exists: Boolean,
 }
 
 @Composable
-private fun StudentGrades(s: Student, exams: List<Exam>, close: () -> Unit) {
+private fun StudentGrades(heading: String, s: Student, exams: List<Exam>, close: () -> Unit) {
     BackHandler { close() }
     // Averages are scaled to 20; absences and empty scores are left out
     fun average(list: List<Exam>): String {
@@ -257,6 +335,7 @@ private fun StudentGrades(s: Student, exams: List<Exam>, close: () -> Unit) {
         return if (values.isEmpty()) "-" else format(values.average())
     }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+        T(heading, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp), 15, Accent)
         T("${s.first} ${s.last}", Modifier.padding(16.dp), 19)
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp)) {
             exams.groupBy { it.subject }.forEach { (subject, list) ->

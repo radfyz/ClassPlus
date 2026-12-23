@@ -67,6 +67,14 @@ internal fun Pill(text: String, modifier: Modifier = Modifier, enabled: Boolean 
         colors = ButtonDefaults.buttonColors(containerColor = ButtonFill, contentColor = Ink)) { T(text) }
 
 class MainActivity : ComponentActivity() {
+    // Goes up every time the app comes to the front
+    private var resumes by mutableStateOf(0)
+
+    override fun onResume() {
+        super.onResume()
+        resumes++
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -76,7 +84,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(
                     LocalLayoutDirection provides LayoutDirection.Rtl,
                     LocalTextStyle provides TextStyle(fontFamily = Vazir)
-                ) { Surface(Modifier.fillMaxSize()) { App() } }
+                ) { Surface(Modifier.fillMaxSize()) { App(resumes) } }
             }
         }
     }
@@ -119,18 +127,50 @@ private fun GradeIcon() = Canvas(Modifier.size(22.dp)) {
     line(0.5f, 0.3f, 0.5f, 0.9f)
 }
 
+// Timetable grid; with a tick it stands for attendance
 @Composable
-fun App() {
+private fun GridIcon(tick: Boolean) = Canvas(Modifier.size(22.dp)) {
+    fun line(x1: Float, y1: Float, x2: Float, y2: Float) = drawLine(Ink,
+        Offset(size.width * x1, size.height * y1), Offset(size.width * x2, size.height * y2),
+        2.dp.toPx(), StrokeCap.Round)
+    line(0.1f, 0.15f, 0.9f, 0.15f); line(0.1f, 0.9f, 0.9f, 0.9f)
+    line(0.1f, 0.15f, 0.1f, 0.9f); line(0.9f, 0.15f, 0.9f, 0.9f)
+    if (tick) {
+        line(0.3f, 0.52f, 0.45f, 0.68f); line(0.45f, 0.68f, 0.72f, 0.36f)
+    } else {
+        line(0.1f, 0.4f, 0.9f, 0.4f); line(0.5f, 0.4f, 0.5f, 0.9f)
+    }
+}
+
+@Composable
+fun App(resumes: Int) {
     val context = LocalContext.current
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     var page by remember { mutableStateOf("") }
     // Unsaved edits of each class stay here while the app is running
     val drafts = remember { mutableMapOf<String, ClassList>() }
+    val history = remember { History() }
+
+    // From the home page, go straight to attendance of the lesson in progress, once per lesson
+    LaunchedEffect(resumes) {
+        val lesson = currentLesson(context) ?: return@LaunchedEffect
+        val prefs = context.getSharedPreferences("class", 0)
+        if (page.isNotEmpty() || prefs.getString("autoLesson", "") == lesson.id) return@LaunchedEffect
+        prefs.edit().putString("school", lesson.school)
+            .putString("className:${lesson.school}", lesson.className)
+            .putString("autoLesson", lesson.id).apply()
+        page = "attendance"
+    }
 
     if (page.isNotEmpty()) {
         BackHandler { page = "" }
-        if (page == "roster") Roster(drafts) { page = "" } else Gradebook { page = "" }
+        when (page) {
+            "schedule" -> Schedule(drafts, history) { page = "" }
+            "roster" -> Roster(drafts, history) { page = "" }
+            "grades" -> Gradebook(drafts, history) { page = "" }
+            else -> Attendance(drafts, history) { page = "" }
+        }
         return
     }
     BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
@@ -140,6 +180,10 @@ fun App() {
             T("‎Class+‎", Modifier.padding(20.dp), 22, Accent)
             HorizontalDivider()
             NavigationDrawerItem(
+                icon = { GridIcon(false) }, label = { T("برنامه کلاسی") }, selected = false,
+                onClick = { page = "schedule" }
+            )
+            NavigationDrawerItem(
                 icon = { ListIcon() }, label = { T("لیست کلاسی") }, selected = false,
                 // The drawer stays open underneath, so closing the page returns to the menu
                 onClick = { page = "roster" }
@@ -147,6 +191,10 @@ fun App() {
             NavigationDrawerItem(
                 icon = { GradeIcon() }, label = { T("دفتر نمره") }, selected = false,
                 onClick = { page = "grades" }
+            )
+            NavigationDrawerItem(
+                icon = { GridIcon(true) }, label = { T("حضور و غیاب") }, selected = false,
+                onClick = { page = "attendance" }
             )
         }
     }) {
@@ -162,7 +210,8 @@ fun App() {
 }
 
 // The chosen school and class, saved between runs
-class Selection(private val context: Context) {
+class Selection(private val context: Context, private val drafts: MutableMap<String, ClassList>,
+                private val history: History) {
     var schools by mutableStateOf(loadNames(context, "schools"))
     var school by mutableStateOf(loadSelected(context, "school"))
     var classes by mutableStateOf(openSchool(context, school))
@@ -181,20 +230,112 @@ class Selection(private val context: Context) {
         className = item
         saveNames(context, "classes:$school", classes, "className:$school", item)
     }
+
+    // Moves a saved value to a new key, or removes it when "to" is null
+    private fun move(from: String, to: String?) {
+        val prefs = context.getSharedPreferences("class", 0)
+        val value = prefs.getString(from, null) ?: return
+        val editor = prefs.edit().remove(from)
+        if (to != null) editor.putString(to, value)
+        editor.apply()
+    }
+
+    // Students, exams and unsaved edits follow their class
+    private fun moveClass(fromSchool: String, from: String, toSchool: String?, to: String) {
+        val old = studentsKey(fromSchool, from)
+        val new = toSchool?.let { studentsKey(it, to) }
+        move(old, new)
+        move("exams:$fromSchool\u001F$from", toSchool?.let { "exams:$it\u001F$to" })
+        move("attendance:$fromSchool\u001F$from", toSchool?.let { "attendance:$it\u001F$to" })
+        // A renamed school moves its timetables as a whole
+        if (toSchool == fromSchool) renameInWeeks(context, fromSchool, from, to)
+        else if (toSchool == null) renameInWeeks(context, fromSchool, from, null)
+        val draft = drafts.remove(old)
+        if (draft != null && new != null) drafts[new] = draft.also { it.key = new }
+    }
+
+    fun renameSchool(old: String, new: String): Boolean {
+        val changed = applySchoolName(old, new)
+        if (changed && old != new) history.add { s, forward ->
+            if (forward) s.applySchoolName(old, new) else s.applySchoolName(new, old)
+        }
+        return changed
+    }
+
+    private fun applySchoolName(old: String, new: String): Boolean {
+        if (new == old) return true
+        if (new in schools) return false
+        loadNames(context, "classes:$old").forEach { moveClass(old, it, new, it) }
+        moveSchoolSchedules(context, old, new)
+        move("classes:$old", "classes:$new")
+        move("className:$old", "className:$new")
+        schools = schools.map { if (it == old) new else it }
+        if (school == old) school = new
+        saveNames(context, "schools", schools, "school", school)
+        return true
+    }
+
+    fun deleteSchool(item: String) {
+        history.clear()
+        loadNames(context, "classes:$item").forEach { moveClass(item, it, null, it) }
+        moveSchoolSchedules(context, item, null)
+        move("classes:$item", null)
+        move("className:$item", null)
+        schools = schools - item
+        if (school == item) {
+            school = ""
+            classes = emptyList()
+            className = ""
+        }
+        saveNames(context, "schools", schools, "school", school)
+    }
+
+    fun renameClass(old: String, new: String): Boolean {
+        val owner = school
+        val changed = applyClassName(owner, old, new)
+        if (changed && old != new) history.add { s, forward ->
+            if (forward) s.applyClassName(owner, old, new) else s.applyClassName(owner, new, old)
+        }
+        return changed
+    }
+
+    private fun applyClassName(owner: String, old: String, new: String): Boolean {
+        if (new == old) return true
+        val list = loadNames(context, "classes:$owner")
+        if (new in list) return false
+        moveClass(owner, old, owner, new)
+        val renamed = list.map { if (it == old) new else it }
+        var selected = loadSelected(context, "className:$owner")
+        if (selected == old) selected = new
+        saveNames(context, "classes:$owner", renamed, "className:$owner", selected)
+        if (owner == school) {
+            classes = renamed
+            className = selected
+        }
+        return true
+    }
+
+    fun deleteClass(item: String) {
+        history.clear()
+        moveClass(school, item, null, item)
+        classes = classes - item
+        if (className == item) className = ""
+        saveNames(context, "classes:$school", classes, "className:$school", className)
+    }
 }
 
-class ClassList(val key: String, saved: List<Student>) {
+class ClassList(var key: String, saved: List<Student>) {
     val rows = mutableStateListOf<Student>().apply { addAll(saved.ifEmpty { listOf(Student()) }) }
     var locked by mutableStateOf(saved.isNotEmpty())
 }
 
 @Composable
-fun Roster(drafts: MutableMap<String, ClassList>, close: () -> Unit) {
+fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () -> Unit) {
     val context = LocalContext.current
     var tab by remember { mutableStateOf(0) }
     fun toast(m: String) = Toast.makeText(context, m, Toast.LENGTH_LONG).show()
 
-    val selection = remember { Selection(context) }
+    val selection = remember { Selection(context, drafts, history) }
     val school = selection.school
     val className = selection.className
 
@@ -227,10 +368,12 @@ fun Roster(drafts: MutableMap<String, ClassList>, close: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             T("لیست کلاسی", Modifier.weight(1f).padding(16.dp), 19)
         }
-        PickerBox(selection.schools, school, "نام دبیرستان", "افزودن دبیرستان...") { selection.chooseSchool(it) }
+        PickerBox(selection.schools, school, "نام دبیرستان", "افزودن دبیرستان...",
+            selection::renameSchool, selection::deleteSchool) { selection.chooseSchool(it) }
         // A class belongs to a school, so this box appears once a school is chosen
         if (school.isNotEmpty()) key(school) {
-            PickerBox(selection.classes, className, "نام کلاس", "افزودن کلاس...") { selection.chooseClass(it) }
+            PickerBox(selection.classes, className, "نام کلاس", "افزودن کلاس...",
+                selection::renameClass, selection::deleteClass) { selection.chooseClass(it) }
         }
         TabRow(
             tab,
@@ -307,11 +450,20 @@ fun Roster(drafts: MutableMap<String, ClassList>, close: () -> Unit) {
 
 // Expandable box for choosing or adding a name (high school, class)
 @Composable
-internal fun PickerBox(names: List<String>, selected: String, title: String, addLabel: String, onChoose: (String) -> Unit) {
+internal fun PickerBox(names: List<String>, selected: String, title: String, addLabel: String,
+                      onRename: (String, String) -> Boolean, onDelete: (String) -> Unit, editable: Boolean = false,
+                      onChoose: (String) -> Unit) {
     val focus = LocalFocusManager.current
     var expanded by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
+    var renaming by remember { mutableStateOf<String?>(null) }
+    var deleting by remember { mutableStateOf<String?>(null) }
+
+    renaming?.let { item -> NameDialog(item, { renaming = null }) { onRename(item, it) } }
+    deleting?.let { item ->
+        ConfirmDialog("«$item» با همه‌ی لیست‌ها و نمره‌هایش حذف شود؟", { deleting = null }) { onDelete(item) }
+    }
 
     fun endAdding() { adding = false; name = ""; focus.clearFocus() }
     fun collapse() { expanded = false; endAdding() }
@@ -337,30 +489,40 @@ internal fun PickerBox(names: List<String>, selected: String, title: String, add
             // Scrolls when there are many schools, so the add button stays reachable
             Column(Modifier.heightIn(max = 192.dp).verticalScroll(rememberScrollState())) {
                 names.forEach { item ->
-                    T(item, Modifier.fillMaxWidth().clickable { choose(item) }.padding(14.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        T(item, Modifier.weight(1f).clickable { choose(item) }.padding(14.dp))
+                        if (editable) {
+                            EditButton { renaming = item }
+                            TrashButton { deleting = item }
+                        }
+                    }
                 }
             }
-            if (adding) {
-                val requester = remember { FocusRequester() }
-                LaunchedEffect(Unit) { requester.requestFocus() }
-                BasicTextField(
-                    name, { name = it },
-                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
-                        .background(Color(0xFF141414)).padding(12.dp).focusRequester(requester),
-                    singleLine = true,
-                    textStyle = TextStyle(color = Ink, fontFamily = Vazir, fontSize = 15.sp),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { add() }),
-                    cursorBrush = SolidColor(Accent)
-                )
-            }
-            if (name.isEmpty()) {
-                T(addLabel, Modifier.fillMaxWidth().clickable { adding = true }.padding(14.dp), color = Accent)
+            if (!editable) {
+                if (names.isEmpty()) T("از «برنامه کلاسی» اضافه کنید", Modifier.padding(14.dp), 13, Accent)
             } else {
-                // In RTL the first button sits on the right
-                Row(Modifier.fillMaxWidth().padding(8.dp), Arrangement.spacedBy(10.dp)) {
-                    Pill("لغو", Modifier.weight(1f)) { endAdding() }
-                    Pill("ذخیره", Modifier.weight(1f), name.isNotBlank()) { add() }
+                if (adding) {
+                    val requester = remember { FocusRequester() }
+                    LaunchedEffect(Unit) { requester.requestFocus() }
+                    BasicTextField(
+                        name, { name = it },
+                        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
+                            .background(Color(0xFF141414)).padding(12.dp).focusRequester(requester),
+                        singleLine = true,
+                        textStyle = TextStyle(color = Ink, fontFamily = Vazir, fontSize = 15.sp),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { add() }),
+                        cursorBrush = SolidColor(Accent)
+                    )
+                }
+                if (name.isEmpty()) {
+                    Box(Modifier.fillMaxWidth(), Alignment.Center) { AddButton(addLabel) { adding = true } }
+                } else {
+                    // In RTL the first button sits on the right
+                    Row(Modifier.fillMaxWidth().padding(8.dp), Arrangement.SpaceEvenly) {
+                        CancelButton { endAdding() }
+                        SaveButton { add() }
+                    }
                 }
             }
         }
