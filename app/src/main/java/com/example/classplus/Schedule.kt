@@ -347,6 +347,7 @@ private fun Timetable(year: Int, school: String, classes: List<String>, history:
     val key = weekKey(year, school)
     var changes by remember { mutableStateOf(0) }
     var picking by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var removing by remember { mutableStateOf<Int?>(null) }
     val week = remember(changes, history.version, classes) { loadWeek(context, key) }
     val columns = Days.indices.maxOf { periodCount(week, it) }
     val previous = weekKey(year - 1, school)
@@ -390,13 +391,23 @@ private fun Timetable(year: Int, school: String, classes: List<String>, history:
     }
 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
+        // Shown only when some day has an added period
+        val removable = columns > DEFAULT_PERIODS
         Row(Modifier.height(40.dp)) {
+            if (removable) Cell(0.8f) {}
             Cell(1.3f) { T("روز", size = 12, color = Accent) }
             for (i in 1..columns) Cell(1f) { T("زنگ $i", size = 11, color = Accent) }
             Cell(0.8f) {}
         }
         Days.forEachIndexed { day, name ->
             Row(Modifier.height(58.dp)) {
+                if (removable) Cell(0.8f) {
+                    val count = periodCount(week, day)
+                    if (count > DEFAULT_PERIODS) RemoveButton("حذف آخرین زنگ $name") {
+                        // A period with a lesson asks first
+                        if (week.optString("c${day}_${count - 1}").isEmpty()) removePeriod(day) else removing = day
+                    }
+                }
                 Cell(1.3f) { T(name, size = 12) }
                 for (i in 0 until columns) {
                     if (i < periodCount(week, day)) Cell(1f) {
@@ -425,6 +436,16 @@ private fun Timetable(year: Int, school: String, classes: List<String>, history:
         }
     }
 
+    removing?.let { day ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { T("حذف زنگ ${periodCount(week, day)} ${Days[day]}", size = 17) },
+            text = { T("درس ثبت‌شده در این زنگ هم پاک می‌شود.") },
+            confirmButton = { TextButton({ removePeriod(day); removing = null }) { T("حذف") } },
+            dismissButton = { CancelButton { removing = null } }
+        )
+    }
+
     picking?.let { (day, i) ->
         var chosen by remember(day, i) { mutableStateOf(week.optString("c${day}_$i")) }
         var own by remember(day, i) { mutableStateOf(week.optString("s${day}_$i")) }
@@ -441,20 +462,6 @@ private fun Timetable(year: Int, school: String, classes: List<String>, history:
                         }
                     }
                     if (chosen.isNotEmpty()) Field("درس این زنگ (اختیاری)", own) { own = it }
-                    // Only an added period can go, and only from the end of its day
-                    if (i >= DEFAULT_PERIODS && i == periodCount(week, day) - 1) {
-                        var confirming by remember(day, i) { mutableStateOf(false) }
-                        TextButton({
-                            if (week.optString("c${day}_$i").isNotEmpty() && !confirming) confirming = true
-                            else {
-                                removePeriod(day)
-                                picking = null
-                            }
-                        }) {
-                            T(if (confirming) "درس این زنگ هم پاک می‌شود؛ دوباره بزنید" else "حذف این زنگ",
-                                size = 13, color = Accent)
-                        }
-                    }
                 }
             },
             confirmButton = {

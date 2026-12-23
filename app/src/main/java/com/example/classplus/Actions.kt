@@ -133,6 +133,12 @@ private fun ArrowButton(mirrored: Boolean, enabled: Boolean, onClick: () -> Unit
 }
 
 @Composable
+internal fun RemoveButton(label: String, onClick: () -> Unit) =
+    IconButton(onClick, Modifier.semantics { contentDescription = label }) {
+        LineIcon(listOf(0.12f, 0.5f, 0.88f, 0.5f))
+    }
+
+@Composable
 internal fun AddButton(label: String, onClick: () -> Unit) =
     IconButton(onClick, Modifier.semantics { contentDescription = label }) {
         LineIcon(listOf(0.5f, 0.12f, 0.5f, 0.88f), listOf(0.12f, 0.5f, 0.88f, 0.5f))
