@@ -26,6 +26,70 @@ private const val EARLY_MINUTES = 15
 private const val SEP = "\u001F"
 
 // The school year is named by the Persian year it starts in; from Shahrivar on it is the new one
+private fun subjectKey(year: Int, school: String, className: String) = "subject:$year$SEP$school$SEP$className"
+private fun loadSubject(c: Context, year: Int, school: String, className: String) =
+    prefs(c).getString(subjectKey(year, school, className), "") ?: ""
+
+// Lesson names of version 1.12 had no year; they belong to the current one
+fun migrateSubjects(c: Context) {
+    val editor = prefs(c).edit()
+    prefs(c).all.forEach { (key, value) ->
+        val parts = key.removePrefix("subject:").split(SEP)
+        if (key.startsWith("subject:") && parts.size == 2) {
+            editor.putString(subjectKey(currentSchoolYear(), parts[0], parts[1]), value as String).remove(key)
+        }
+    }
+    editor.apply()
+}
+
+// Moves a class's lesson names of all years, or removes them when toSchool is null
+fun moveSubjects(c: Context, school: String, from: String, toSchool: String?, to: String) {
+    val editor = prefs(c).edit()
+    prefs(c).all.forEach { (key, value) ->
+        val parts = key.removePrefix("subject:").split(SEP)
+        if (key.startsWith("subject:") && parts.size == 3 && parts[1] == school && parts[2] == from) {
+            editor.remove(key)
+            if (toSchool != null) editor.putString(subjectKey(parts[0].toInt(), toSchool, to), value as String)
+        }
+    }
+    editor.apply()
+}
+
+// Takes last year's lesson names, keeping any already entered for this year
+private fun copySubjects(c: Context, year: Int, school: String, classes: List<String>) {
+    classes.forEach {
+        val old = loadSubject(c, year - 1, school, it)
+        if (old.isNotEmpty() && loadSubject(c, year, school, it).isEmpty())
+            prefs(c).edit().putString(subjectKey(year, school, it), old).apply()
+    }
+}
+
+// Optional lesson name of the chosen class
+@Composable
+private fun SubjectButton(year: Int, school: String, className: String, changed: () -> Unit) {
+    val context = LocalContext.current
+    var text by remember { mutableStateOf<String?>(null) }
+    val subject = loadSubject(context, year, school, className)
+    TextButton({ text = subject }, Modifier.fillMaxWidth()) {
+        T(if (subject.isEmpty()) "افزودن نام درس (اختیاری)" else "درس: $subject", size = 13, color = Accent)
+    }
+    text?.let { value ->
+        AlertDialog(
+            onDismissRequest = { text = null },
+            title = { T("نام درس $className", size = 17) },
+            text = { Field("نام درس (خالی یعنی بدون درس)", value) { text = it } },
+            confirmButton = {
+                TextButton({
+                    prefs(context).edit().putString(subjectKey(year, school, className), value.trim()).apply()
+                    text = null
+                    changed()
+                }) { T("ثبت") }
+            },
+            dismissButton = { TextButton({ text = null }) { T("انصراف") } }
+        )
+    }
+}
+
 fun schoolYear(year: Int, month: Int) = if (month >= 6) year else year - 1
 
 private fun currentSchoolYear(): Int {
@@ -69,7 +133,10 @@ fun renameInWeeks(c: Context, school: String, from: String, to: String?) {
     prefs(c).all.keys.filter { it.startsWith("week:") && it.substringAfter(SEP) == school }.forEach { key ->
         val week = loadWeek(c, key)
         week.keys().asSequence().toList().filter { it.startsWith("c") && week.optString(it) == from }.forEach {
-            if (to == null) week.remove(it) else week.put(it, to)
+            if (to == null) {
+                week.remove(it)
+                week.remove("s" + it.drop(1))
+            } else week.put(it, to)
         }
         saveWeek(c, key, week)
     }
@@ -120,19 +187,24 @@ fun Schedule(drafts: MutableMap<String, ClassList>, history: History, close: () 
     val context = LocalContext.current
     val selection = remember { Selection(context, drafts, history) }
     var year by remember { mutableStateOf(currentSchoolYear()) }
+    var subjects by remember { mutableStateOf(0) }
     var bellsOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        PageHeader("برنامه کلاسی", selection, history, editable = true)
+        PageHeader("برنامهٔ هفتگی", selection, history, editable = true)
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton({ year-- }) { T("▶", color = Accent) }
             Box(Modifier.weight(1f), Alignment.Center) { T("سال تحصیلی $year تا ${year + 1}") }
             TextButton({ year++ }) { T("◀", color = Accent) }
         }
         val school = selection.school
+        val className = selection.className
+        if (school.isNotEmpty() && className.isNotEmpty()) key(year, school, className, subjects) {
+            SubjectButton(year, school, className) { subjects++ }
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (school.isEmpty()) Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
-                T("ابتدا دبیرستان را انتخاب کنید", color = Accent)
-            } else key(year, school) { Timetable(year, school, selection.classes, history) }
+                T("ابتدا مدرسه را انتخاب کنید", color = Accent)
+            } else key(year, school, subjects) { Timetable(year, school, selection.classes, history) }
         }
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill("ساعت زنگ‌ها", Modifier.weight(1f), enabled = school.isNotEmpty()) { bellsOpen = true }
@@ -177,7 +249,14 @@ private fun Timetable(year: Int, school: String, classes: List<String>, history:
                 for (i in 0 until columns) {
                     if (i < periodCount(week, day)) Cell(1f) {
                         Box(Modifier.fillMaxSize().clickable { picking = day to i }, Alignment.Center) {
-                            T(week.optString("c${day}_$i"), size = 11)
+                            val className = week.optString("c${day}_$i")
+                            // A lesson's own name wins over the class's
+                            val subject = if (className.isEmpty()) "" else week.optString("s${day}_$i")
+                                .ifEmpty { loadSubject(context, year, school, className) }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                T(className, size = 11)
+                                if (subject.isNotEmpty()) T(subject, size = 9, color = Accent)
+                            }
                         }
                     } else Spacer(Modifier.weight(1f))
                 }
@@ -189,29 +268,40 @@ private fun Timetable(year: Int, school: String, classes: List<String>, history:
         if (canCopy) Pill("کپی برنامه و ساعت‌های سال قبل", Modifier.fillMaxWidth().padding(top = 12.dp)) {
             saveWeek(context, key, loadWeek(context, previous))
             saveBells(context, bellKey(year, school), loadBells(context, bellKey(year - 1, school)))
+            copySubjects(context, year, school, classes)
             changes++
         }
     }
 
     picking?.let { (day, i) ->
-        fun choose(className: String) {
-            val w = loadWeek(context, key)
-            if (className.isEmpty()) w.remove("c${day}_$i") else w.put("c${day}_$i", className)
-            saveWeek(context, key, w)
-            changes++
-            picking = null
-        }
+        var chosen by remember(day, i) { mutableStateOf(week.optString("c${day}_$i")) }
+        var own by remember(day, i) { mutableStateOf(week.optString("s${day}_$i")) }
         AlertDialog(
             onDismissRequest = { picking = null },
-            title = { T("${Days[day]}، زنگ ${i + 1}") },
+            title = { T("${Days[day]}، زنگ ${i + 1}", size = 17) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     if (classes.isEmpty()) T("اول از بالای همین صفحه کلاس بسازید")
-                    classes.forEach { TextButton({ choose(it) }, Modifier.fillMaxWidth()) { T(it) } }
-                    TextButton({ choose("") }, Modifier.fillMaxWidth()) { T("بدون کلاس", color = Accent) }
+                    (classes + "").forEach {
+                        Row(Modifier.fillMaxWidth().clickable { chosen = it }, verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(chosen == it, { chosen = it })
+                            T(it.ifEmpty { "بدون کلاس" })
+                        }
+                    }
+                    if (chosen.isNotEmpty()) Field("درس این زنگ (اختیاری)", own) { own = it }
                 }
             },
-            confirmButton = { TextButton({ picking = null }) { T("انصراف") } }
+            confirmButton = {
+                TextButton({
+                    val w = loadWeek(context, key)
+                    if (chosen.isEmpty()) w.remove("c${day}_$i") else w.put("c${day}_$i", chosen)
+                    if (chosen.isEmpty() || own.isBlank()) w.remove("s${day}_$i") else w.put("s${day}_$i", own.trim())
+                    saveWeek(context, key, w)
+                    changes++
+                    picking = null
+                }) { T("ثبت") }
+            },
+            dismissButton = { TextButton({ picking = null }) { T("انصراف") } }
         )
     }
 }

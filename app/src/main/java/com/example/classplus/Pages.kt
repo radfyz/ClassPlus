@@ -26,8 +26,9 @@ internal fun PageHeader(title: String, selection: Selection, history: History, e
         T(title, Modifier.weight(1f).padding(16.dp), 19)
         if (editable) UndoRedo(history, selection)
     }
-    PickerBox(selection.schools, selection.school, "نام دبیرستان", "افزودن دبیرستان",
-        selection::renameSchool, selection::deleteSchool, editable) { selection.chooseSchool(it) }
+    PickerBox(selection.schools, selection.school, "نام مدرسه", "افزودن مدرسه",
+        selection::renameSchool, selection::deleteSchool, editable,
+        listOf("دبیرستان", "هنرستان")) { selection.chooseSchool(it) }
     if (selection.school.isNotEmpty()) key(selection.school) {
         PickerBox(selection.classes, selection.className, "نام کلاس", "افزودن کلاس",
             selection::renameClass, selection::deleteClass, editable) { selection.chooseClass(it) }
@@ -79,7 +80,7 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, close: (
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (!ready || students.isEmpty()) Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
                 T(if (ready) "ابتدا در «لیست کلاسی» دانش‌آموزان این کلاس را ثبت کنید"
-                  else "ابتدا دبیرستان و کلاس را انتخاب کنید", color = Accent)
+                  else "ابتدا مدرسه و کلاس را انتخاب کنید", color = Accent)
             } else LazyColumn(Modifier.padding(horizontal = 8.dp)) {
                 itemsIndexed(students, key = { _, s -> s.code }) { i, s ->
                     val status = day.optString(s.code)

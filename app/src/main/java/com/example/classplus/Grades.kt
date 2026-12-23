@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -19,6 +20,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -38,7 +42,7 @@ import java.util.Locale
 private const val ABSENT = "غ"
 
 private enum class Sort(val title: String) {
-    FAMILY("نام خانوادگی"), HIGH("نمره، زیاد به کم"), LOW("نمره، کم به زیاد"), LIST("ترتیب لیست کلاسی")
+    FAMILY("نام خانوادگی"), HIGH("نمره، زیاد به کم"), LOW("نمره، کم به زیاد"), LIST("ترتیب لیست کلاسی"), CODE("کد ملی")
 }
 
 data class Exam(val id: Long, val title: String, val subject: String, val date: String,
@@ -88,6 +92,7 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, close: ()
     var renaming by remember { mutableStateOf<Exam?>(null) }
     var deleting by remember { mutableStateOf<Exam?>(null) }
     var sort by remember { mutableStateOf(Sort.FAMILY) }
+    var showCode by remember { mutableStateOf(false) }
     val school = selection.school
     val className = selection.className
     val ready = school.isNotEmpty() && className.isNotEmpty()
@@ -127,7 +132,7 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, close: ()
     val exam = editing
     val shown = student
     if (exam != null) {
-        ScoreSheet(heading, sort, { sort = it }, exam, students, exams.any { it.id == exam.id },
+        ScoreSheet(heading, sort, { sort = it }, showCode, { showCode = it }, exam, students, exams.any { it.id == exam.id },
             save = { saved ->
                 exams = if (exams.any { it.id == saved.id }) exams.map { if (it.id == saved.id) saved else it }
                         else exams + saved
@@ -156,7 +161,7 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, close: ()
         Row(verticalAlignment = Alignment.CenterVertically) {
             T("دفتر نمره", Modifier.weight(1f).padding(16.dp), 19)
         }
-        PickerBox(selection.schools, school, "نام دبیرستان", "افزودن دبیرستان...",
+        PickerBox(selection.schools, school, "نام مدرسه", "افزودن مدرسه...",
             selection::renameSchool, selection::deleteSchool) { selection.chooseSchool(it) }
         if (school.isNotEmpty()) key(school) {
             PickerBox(selection.classes, className, "نام کلاس", "افزودن کلاس...",
@@ -168,7 +173,7 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, close: ()
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (!ready) Message("ابتدا دبیرستان و کلاس را انتخاب کنید")
+            if (!ready) Message("ابتدا مدرسه و کلاس را انتخاب کنید")
             else if (students.isEmpty()) Message("ابتدا در «لیست کلاسی» دانش‌آموزان این کلاس را ثبت کنید")
             else if (tab == 0) {
                 if (exams.isEmpty()) Message("هنوز آزمونی ثبت نشده")
@@ -229,7 +234,8 @@ private fun NewExam(cancel: () -> Unit, create: (Exam) -> Unit) {
 }
 
 @Composable
-private fun ScoreSheet(heading: String, sort: Sort, setSort: (Sort) -> Unit, exam: Exam, students: List<Student>, exists: Boolean,
+private fun ScoreSheet(heading: String, chosenSort: Sort, setSort: (Sort) -> Unit,
+                       codeChecked: Boolean, setShowCode: (Boolean) -> Unit, exam: Exam, students: List<Student>, exists: Boolean,
                        save: (Exam) -> Unit, delete: () -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
@@ -239,6 +245,9 @@ private fun ScoreSheet(heading: String, sort: Sort, setSort: (Sort) -> Unit, exa
     fun wrong(v: String) = v.isNotEmpty() && v != ABSENT && (v.toDoubleOrNull()?.let { it > exam.max } ?: true)
     fun leave() { if (!exists || filled() != exam.scores) ask = "leave" else close() }
     BackHandler { leave() }
+    // National codes are offered only for an exam that has been saved
+    val showCode = exists && codeChecked
+    val sort = if (chosenSort == Sort.CODE && !showCode) Sort.FAMILY else chosenSort
 
     // The order is worked out only when a sort is picked, so rows do not jump while typing
     var round by remember { mutableStateOf(0) }
@@ -253,6 +262,7 @@ private fun ScoreSheet(heading: String, sort: Sort, setSort: (Sort) -> Unit, exa
         when (sort) {
             Sort.LIST -> students
             Sort.FAMILY -> students.sortedWith(byName)
+            Sort.CODE -> students.sortedWith(compareBy<Student> { it.code.isBlank() }.thenBy { it.code })
             // Absent and empty scores always go last
             Sort.HIGH, Sort.LOW -> students.sortedWith(
                 compareBy<Student> { score(it) == null }
@@ -261,8 +271,23 @@ private fun ScoreSheet(heading: String, sort: Sort, setSort: (Sort) -> Unit, exa
             )
         }
     }
+    // Matches are worked out when the search text changes, so a row stays while its score is edited
+    var query by remember { mutableStateOf("") }
+    val found = remember(query, list) {
+        fun norm(s: String) = s.replace('ي', 'ی').replace('ك', 'ک').replace("\u200C", "").replace(" ", "")
+        val q = norm(query)
+        val number = latinDigits(q).replace('٫', '.').replace('/', '.').toDoubleOrNull()
+        // Each student keeps the row number of the full list
+        list.withIndex().filter { (_, s) ->
+            when {
+                q.isEmpty() -> true
+                number != null -> scores[s.code]?.toDoubleOrNull() == number
+                else -> q in norm(s.first + s.last) || q in norm(s.last + s.first)
+            }
+        }
+    }
     val listState = rememberLazyListState()
-    LaunchedEffect(sort, round) { listState.scrollToItem(0) }
+    LaunchedEffect(sort, round, query) { listState.scrollToItem(0) }
 
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         T(heading, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp), 15, Accent)
@@ -270,22 +295,34 @@ private fun ScoreSheet(heading: String, sort: Sort, setSort: (Sort) -> Unit, exa
             T("${exam.title} (از ${format(exam.max)})", Modifier.weight(1f).padding(vertical = 16.dp), 17)
             if (exists) TrashButton { ask = "delete" }
         }
-        Box(Modifier.padding(horizontal = 8.dp)) {
+        SearchBox(query) { query = it }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+          Box(Modifier.weight(1f)) {
             TextButton({ menu = true }) { T("مرتب‌سازی: ${sort.title} ▼", size = 13) }
             DropdownMenu(menu, { menu = false }) {
-                Sort.values().forEach { option ->
+                Sort.values().filter { it != Sort.CODE || showCode }.forEach { option ->
                     DropdownMenuItem(text = { T(option.title) },
                         onClick = { menu = false; setSort(option); round++ })
                 }
             }
+          }
+          if (exists) Row(Modifier.clickable { setShowCode(!codeChecked) }, verticalAlignment = Alignment.CenterVertically) {
+              Checkbox(codeChecked, setShowCode)
+              T("نمایش کد ملی", size = 13)
+          }
         }
         LazyColumn(Modifier.weight(1f).padding(horizontal = 8.dp), state = listState) {
-            itemsIndexed(list, key = { _, s -> s.code }) { i, s ->
+            items(found, key = { it.value.code }) { (i, s) ->
                 val value = scores[s.code] ?: ""
                 val absent = value == ABSENT
                 Row(Modifier.height(52.dp)) {
                     Cell(0.5f) { T(faNumber(i + 1)) }
-                    Cell(2f) { T("${s.first} ${s.last}", size = 13) }
+                    Cell(2f) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            T("${s.first} ${s.last}", size = 13)
+                            if (showCode) T(s.code, size = 11, color = Accent)
+                        }
+                    }
                     Cell(1f) {
                         if (absent) T("غایب", color = Accent)
                         else BasicTextField(
@@ -323,6 +360,34 @@ private fun ScoreSheet(heading: String, sort: Sort, setSort: (Sort) -> Unit, exa
             confirmButton = { TextButton({ ask = null; if (what == "delete") delete() else close() }) { T("بله") } },
             dismissButton = { TextButton({ ask = null }) { T("خیر") } }
         )
+    }
+}
+
+// Rounded, thin-bordered search field with a magnifier at its start
+@Composable
+private fun SearchBox(query: String, change: (String) -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(52.dp)
+            .background(Color(0xFF1C1C1C), shape).border(1.dp, Color(0xFF444444), shape)
+            .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.size(20.dp)) {
+            val w = 2.dp.toPx()
+            drawCircle(Accent, size.width * 0.36f, Offset(size.width * 0.42f, size.height * 0.42f), style = Stroke(w))
+            drawLine(Accent, Offset(size.width * 0.68f, size.height * 0.68f),
+                Offset(size.width * 0.94f, size.height * 0.94f), w, StrokeCap.Round)
+        }
+        BasicTextField(
+            query, change, Modifier.weight(1f).padding(start = 14.dp), singleLine = true,
+            textStyle = TextStyle(color = Ink, fontFamily = Vazir, fontSize = 14.sp),
+            cursorBrush = SolidColor(Accent),
+            decorationBox = { field ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) T("جستجوی نمره، نام یا نام خانوادگی", size = 14, color = Accent)
+                    field()
+                }
+            }
+        )
+        if (query.isNotEmpty()) CancelButton { change("") }
     }
 }
 

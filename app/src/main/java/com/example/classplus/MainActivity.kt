@@ -77,6 +77,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        migrateSubjects(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
                 primary = Accent, background = Color.Black, surface = Color.Black,
@@ -180,7 +181,7 @@ fun App(resumes: Int) {
             T("‎Class+‎", Modifier.padding(20.dp), 22, Accent)
             HorizontalDivider()
             NavigationDrawerItem(
-                icon = { GridIcon(false) }, label = { T("برنامه کلاسی") }, selected = false,
+                icon = { GridIcon(false) }, label = { T("برنامهٔ هفتگی") }, selected = false,
                 onClick = { page = "schedule" }
             )
             NavigationDrawerItem(
@@ -245,6 +246,7 @@ class Selection(private val context: Context, private val drafts: MutableMap<Str
         val old = studentsKey(fromSchool, from)
         val new = toSchool?.let { studentsKey(it, to) }
         move(old, new)
+        moveSubjects(context, fromSchool, from, toSchool, to)
         move("exams:$fromSchool\u001F$from", toSchool?.let { "exams:$it\u001F$to" })
         move("attendance:$fromSchool\u001F$from", toSchool?.let { "attendance:$it\u001F$to" })
         // A renamed school moves its timetables as a whole
@@ -368,7 +370,7 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
         Row(verticalAlignment = Alignment.CenterVertically) {
             T("لیست کلاسی", Modifier.weight(1f).padding(16.dp), 19)
         }
-        PickerBox(selection.schools, school, "نام دبیرستان", "افزودن دبیرستان...",
+        PickerBox(selection.schools, school, "نام مدرسه", "افزودن مدرسه...",
             selection::renameSchool, selection::deleteSchool) { selection.chooseSchool(it) }
         // A class belongs to a school, so this box appears once a school is chosen
         if (school.isNotEmpty()) key(school) {
@@ -386,7 +388,7 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
         }
         if (current == null) {
             Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), Alignment.Center) {
-                T("ابتدا دبیرستان و کلاس را انتخاب کنید", color = Accent)
+                T("ابتدا مدرسه و کلاس را انتخاب کنید", color = Accent)
             }
         } else if (tab == 1) {
             Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -451,12 +453,13 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
 // Expandable box for choosing or adding a name (high school, class)
 @Composable
 internal fun PickerBox(names: List<String>, selected: String, title: String, addLabel: String,
-                      onRename: (String, String) -> Boolean, onDelete: (String) -> Unit, editable: Boolean = false,
+                      onRename: (String, String) -> Boolean, onDelete: (String) -> Unit, editable: Boolean = false, types: List<String> = emptyList(),
                       onChoose: (String) -> Unit) {
     val focus = LocalFocusManager.current
     var expanded by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
+    var type by remember { mutableStateOf(types.firstOrNull() ?: "") }
     var renaming by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<String?>(null) }
 
@@ -474,7 +477,7 @@ internal fun PickerBox(names: List<String>, selected: String, title: String, add
     fun add() {
         val item = name.trim()
         if (item.isEmpty()) return
-        choose(item)
+        choose(if (type.isEmpty() || item.startsWith("$type ")) item else "$type $item")
     }
 
     BackHandler(expanded) { collapse() }
@@ -499,11 +502,19 @@ internal fun PickerBox(names: List<String>, selected: String, title: String, add
                 }
             }
             if (!editable) {
-                if (names.isEmpty()) T("از «برنامه کلاسی» اضافه کنید", Modifier.padding(14.dp), 13, Accent)
+                if (names.isEmpty()) T("از «برنامهٔ هفتگی» اضافه کنید", Modifier.padding(14.dp), 13, Accent)
             } else {
                 if (adding) {
                     val requester = remember { FocusRequester() }
                     LaunchedEffect(Unit) { requester.requestFocus() }
+                    if (types.isNotEmpty()) Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
+                        types.forEach {
+                            Row(Modifier.clickable { type = it }, verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(type == it, { type = it })
+                                T(it, size = 13)
+                            }
+                        }
+                    }
                     BasicTextField(
                         name, { name = it },
                         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
