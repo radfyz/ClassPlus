@@ -27,7 +27,8 @@ private fun palette(dark: Boolean) =
 
 // Draws the whole score list as one picture (right to left) and opens Android's share sheet.
 // Each row is a student (name or national code, as nameHeader says) and the score as shown.
-fun shareScores(context: Context, titles: List<String>, nameHeader: String, rows: List<Pair<String, String>>, dark: Boolean) {
+fun shareScores(context: Context, titles: List<String>, nameHeader: String, rows: List<Pair<String, String>>, dark: Boolean,
+                valueHeader: String = "نمره", chooser: String = "اشتراک‌گذاری نمره‌ها") {
     val colors = palette(dark)
     val width = 1080
     val margin = 40f
@@ -63,7 +64,7 @@ fun shareScores(context: Context, titles: List<String>, nameHeader: String, rows
     for (i in 0..rows.size) {
         val y = top + i * row
         if (i == 0 || i % 2 == 0) canvas.drawRect(left, y, right, y + row, fill)
-        val (name, score) = if (i == 0) nameHeader to "نمره" else rows[i - 1]
+        val (name, score) = if (i == 0) nameHeader to valueHeader else rows[i - 1]
         write(if (i == 0) "ردیف" else faNumber(i), (numberStart + right) / 2, y + row / 2, right - numberStart - 16f, 32f)
         write(name, (nameStart + numberStart) / 2, y + row / 2, numberStart - nameStart - 24f, 34f)
         write(score, (left + nameStart) / 2, y + row / 2, nameStart - left - 16f, 34f)
@@ -73,7 +74,7 @@ fun shareScores(context: Context, titles: List<String>, nameHeader: String, rows
     canvas.drawLine(left, bottom, right, bottom, rule)
     for (x in listOf(left, nameStart, numberStart, right)) canvas.drawLine(x, top, x, bottom, rule)
 
-    send(context, bitmap, "scores.png", "اشتراک‌گذاری نمره‌ها")
+    send(context, bitmap, "scores.png", chooser)
 }
 
 // One lesson written inside a timetable cell

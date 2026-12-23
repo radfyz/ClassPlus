@@ -121,14 +121,33 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, close: (
             Spacer(Modifier.height(8.dp))
             SearchBox(query, "جستجوی نام یا نام خانوادگی") { query = it }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp), Alignment.Center) {
             // In RTL the first button is on the right: previous day
-            TextButton({ older?.let { picked = it } }, enabled = older != null) {
-                T("▶", color = if (older != null) Accent else Color.DarkGray)
+            val arrow = Modifier.width(40.dp)
+            val tight = PaddingValues(0.dp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton({ older?.let { picked = it } }, arrow, older != null, contentPadding = tight) {
+                    T("▶", color = if (older != null) Accent else Color.DarkGray)
+                }
+                T(shownDate, Modifier.padding(horizontal = 4.dp))
+                TextButton({ newer?.let { picked = it } }, arrow, newer != null, contentPadding = tight) {
+                    T("◀", color = if (newer != null) Accent else Color.DarkGray)
+                }
             }
-            Box(Modifier.weight(1f), Alignment.Center) { T(shownDate) }
-            TextButton({ newer?.let { picked = it } }, enabled = newer != null) {
-                T("◀", color = if (newer != null) Accent else Color.DarkGray)
+            // The end is the left side; the picture is always light
+            if (ready && students.isNotEmpty()) Box(Modifier.align(Alignment.CenterEnd)) {
+                ShareButton {
+                    shareScores(context, listOf("حضور و غیاب", "$school - $className", shownDate),
+                        "نام و نام خانوادگی",
+                        students.map { s ->
+                            "${s.first} ${s.last}" to when (day.optString(s.code)) {
+                                "a" -> "غایب"
+                                "l" -> "تأخیر"
+                                else -> "حاضر"
+                            }
+                        },
+                        dark = false, valueHeader = "وضعیت", chooser = "اشتراک‌گذاری حضور و غیاب")
+                }
             }
         }
         if (ready && sessions.isEmpty()) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Alignment.Center) {

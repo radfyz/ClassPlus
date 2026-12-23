@@ -234,6 +234,9 @@ fun Schedule(drafts: MutableMap<String, ClassList>, history: History, close: () 
     }
 }
 
+// School names are saved with their type in front; the shared picture shows the name alone
+private fun shortSchool(school: String) = school.removePrefix("دبیرستان ").removePrefix("هنرستان ")
+
 // One school's timetable, or every school's in one table, as a picture
 private fun shareWeek(context: Context, year: Int, schools: List<String>, all: Boolean, dark: Boolean) {
     val weeks = schools.map { it to loadWeek(context, weekKey(year, it)) }
@@ -247,13 +250,13 @@ private fun shareWeek(context: Context, year: Int, schools: List<String>, all: B
                     listOfNotNull(
                         CellLine(className, false),
                         if (subject.isEmpty()) null else CellLine(subject, true),
-                        if (all) CellLine(school, true) else null)
+                        if (all) CellLine(shortSchool(school), true) else null)
                 }
             }
         }
     }
     shareTimetable(context,
-        listOf("برنامهٔ هفتگی · " + if (all) "همهٔ مدارس" else schools.first(),
+        listOf("برنامهٔ هفتگی · " + if (all) "همهٔ مدارس" else shortSchool(schools.first()),
             "سال تحصیلی ${faNumber(year)} تا ${faNumber(year + 1)}"),
         Days, cells, dark)
 }
