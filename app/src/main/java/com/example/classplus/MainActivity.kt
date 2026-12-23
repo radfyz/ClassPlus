@@ -250,8 +250,8 @@ fun App(resumes: Int) {
                     AlertDialog(
                         onDismissRequest = { waiting = null },
                         text = { T("نمره‌ها ثبت نشده‌اند. به صفحهٔ دیگر می‌روید؟") },
-                        confirmButton = { TextButton({ waiting = null; switchTo(next) }) { T("بله") } },
-                        dismissButton = { TextButton({ waiting = null }) { T("خیر") } }
+                        confirmButton = { SaveButton(label = "بله") { waiting = null; switchTo(next) } },
+                        dismissButton = { CancelButton { waiting = null } }
                     )
                 }
                 Box(Modifier.weight(1f)) {

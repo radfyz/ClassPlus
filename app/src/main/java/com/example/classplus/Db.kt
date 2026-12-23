@@ -49,6 +49,8 @@ interface ClassDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun insertScores(rows: List<ScoreRow>)
     @Query("UPDATE exams SET title = :title WHERE id = :id")
     fun renameExam(id: Long, title: String)
+    @Query("UPDATE exams SET title = :title, subject = :subject, date = :date, max = :max WHERE id = :id")
+    fun editExam(id: Long, title: String, subject: String, date: String, max: Double)
 
     @Query("SELECT * FROM attendance WHERE school = :school AND cls = :cls")
     fun attendance(school: String, cls: String): List<AttendanceRow>
@@ -156,6 +158,13 @@ fun saveExams(c: Context, key: String, exams: List<Exam>) {
 }
 
 fun renameExam(c: Context, id: Long, title: String) = dao(c).renameExam(id, title)
+
+// Changes an exam's details, not its scores; refused if a saved score would exceed the new maximum
+fun editExam(c: Context, e: Exam): Boolean {
+    if (dao(c).scores(e.id).any { (it.value.toDoubleOrNull() ?: 0.0) > e.max }) return false
+    dao(c).editExam(e.id, e.title, e.subject, e.date, e.max)
+    return true
+}
 
 // { date: { national code: status } }
 fun loadAttendance(c: Context, key: String): JSONObject {

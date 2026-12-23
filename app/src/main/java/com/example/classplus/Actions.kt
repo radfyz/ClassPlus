@@ -67,8 +67,8 @@ internal fun TrashButton(onClick: () -> Unit) = IconButton(onClick) {
 internal fun ConfirmDialog(text: String, dismiss: () -> Unit, yes: () -> Unit) = AlertDialog(
     onDismissRequest = dismiss,
     text = { T(text) },
-    confirmButton = { TextButton({ dismiss(); yes() }) { T("بله") } },
-    dismissButton = { TextButton(dismiss) { T("خیر") } }
+    confirmButton = { SaveButton(label = "بله") { dismiss(); yes() } },
+    dismissButton = { CancelButton(dismiss) }
 )
 
 // save returns false when the new name is not accepted, so the dialog stays open
@@ -153,8 +153,8 @@ internal fun CancelButton(onClick: () -> Unit) = IconButton(onClick, Modifier.se
 }
 
 @Composable
-internal fun SaveButton(enabled: Boolean = true, onClick: () -> Unit) =
-    IconButton(onClick, Modifier.semantics { contentDescription = "ذخیره" }, enabled = enabled) {
+internal fun SaveButton(enabled: Boolean = true, label: String = "ذخیره", onClick: () -> Unit) =
+    IconButton(onClick, Modifier.semantics { contentDescription = label }, enabled = enabled) {
         LineIcon(*Tick, color = if (enabled) Accent else Color.DarkGray)
     }
 

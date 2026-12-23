@@ -65,6 +65,8 @@ private fun show(value: String) =
 
 private fun format(n: Double) = show(String.format(Locale.US, "%.2f", n).trimEnd('0').trimEnd('.'))
 
+private fun plain(n: Double) = String.format(Locale.US, "%.2f", n).trimEnd('0').trimEnd('.')
+
 private fun today() = SimpleDateFormat("yyyy/MM/dd", ULocale("fa_IR@calendar=persian")).format(Date())
 
 @Composable
@@ -72,7 +74,7 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoste
               target: Recent?, targetShown: () -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     val selection = remember { Selection(context, drafts, history) }
-    var renaming by remember { mutableStateOf<Exam?>(null) }
+    var changing by remember { mutableStateOf<Exam?>(null) }
     var deleting by remember { mutableStateOf<Exam?>(null) }
     var sort by remember { mutableStateOf(Sort.FAMILY) }
     var showCode by remember { mutableStateOf(false) }
@@ -106,17 +108,6 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoste
         exams = list
         saveExams(context, examsKey, list)
     }
-    renaming?.let { e ->
-        NameDialog(e.title, { renaming = null }) { new ->
-            val key = examsKey
-            if (new != e.title) {
-                renameExam(context, e.id, new)
-                history.add { _, forward -> renameExam(context, e.id, if (forward) new else e.title); true }
-                exams = loadExams(context, key)
-            }
-            true
-        }
-    }
     deleting?.let { e ->
         ConfirmDialog("این آزمون و نمره‌هایش حذف شود؟", { deleting = null }) {
             history.clear()
@@ -144,6 +135,16 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoste
                 editing = null
             },
             close = { editing = null }) }
+        return
+    }
+    changing?.let { old ->
+        NewExam(old, cancel = { changing = null }) { new ->
+            if (new != old && editExam(context, new)) {
+                history.add { _, forward -> editExam(context, if (forward) new else old) }
+                exams = loadExams(context, examsKey)
+            }
+            changing = null
+        }
         return
     }
     if (creating) {
@@ -182,7 +183,7 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoste
                                 T(listOf(e.title, e.subject).filter { it.isNotEmpty() }.joinToString(" - "))
                                 T("${e.date}  |  از ${format(e.max)}", size = 12, color = Accent)
                             }
-                            EditButton { renaming = e }
+                            EditButton { changing = e }
                             TrashButton { deleting = e }
                         }
                         HorizontalDivider(thickness = 0.5.dp, color = SoftLine)
@@ -224,15 +225,17 @@ private fun RosterHint(open: () -> Unit) {
 }
 
 @Composable
-private fun NewExam(cancel: () -> Unit, create: (Exam) -> Unit) {
-    var title by remember { mutableStateOf("") }
-    var subject by remember { mutableStateOf("") }
-    var date by remember { mutableStateOf(today()) }
-    var max by remember { mutableStateOf("20") }
+private fun NewExam(old: Exam? = null, cancel: () -> Unit, done: (Exam) -> Unit) {
+    var title by remember { mutableStateOf(old?.title ?: "") }
+    var subject by remember { mutableStateOf(old?.subject ?: "") }
+    var date by remember { mutableStateOf(old?.date ?: today()) }
+    var max by remember { mutableStateOf(old?.let { plain(it.max) } ?: "20") }
     val top = max.toDoubleOrNull() ?: 0.0
+    // The highest score already saved; the new maximum can't be below it
+    val best = old?.scores?.values?.mapNotNull { it.toDoubleOrNull() }?.maxOrNull() ?: 0.0
     BackHandler { cancel() }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp), Arrangement.spacedBy(10.dp)) {
-        T("آزمون جدید", size = 19)
+        T(if (old == null) "آزمون جدید" else "ویرایش آزمون", size = 19)
         OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { T("عنوان آزمون") }, singleLine = true)
         OutlinedTextField(subject, { subject = it }, Modifier.fillMaxWidth(), label = { T("نام درس (اختیاری)") }, singleLine = true)
         // The field only shows the date; a tap anywhere on it opens the calendar
@@ -244,12 +247,15 @@ private fun NewExam(cancel: () -> Unit, create: (Exam) -> Unit) {
         if (picking) JalaliDatePicker(date, { picking = false }) { date = it; picking = false }
         OutlinedTextField(show(max), { max = cleanScore(it) }, Modifier.fillMaxWidth(), label = { T("سقف نمره") },
             singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+        if (top > 0 && top < best) T("سقف نمره نمی‌تواند کمتر از بالاترین نمرهٔ ثبت‌شده (${format(best)}) باشد", size = 12, color = Accent)
         Spacer(Modifier.weight(1f))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             IconPill(false, Modifier.weight(1f), onClick = cancel)
-            Pill("ادامه", Modifier.weight(1f), title.isNotBlank() && top > 0) {
-                create(Exam(System.currentTimeMillis(), title.trim(), subject.trim(), date.trim(), top))
-            }
+            val valid = title.isNotBlank() && top > 0 && top >= best
+            fun result() = Exam(old?.id ?: System.currentTimeMillis(), title.trim(), subject.trim(), date.trim(), top,
+                old?.scores ?: emptyMap())
+            if (old == null) Pill("ادامه", Modifier.weight(1f), valid) { done(result()) }
+            else IconPill(true, Modifier.weight(1f), valid) { done(result()) }
         }
     }
 }
@@ -435,12 +441,12 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
             onDismissRequest = { ask = null },
             text = { T(if (what == "delete") "این آزمون و نمره‌هایش حذف شود؟" else if (what == "switch") "نمره‌ها ثبت نشده‌اند. بدون ثبت به آزمون دیگر می‌روید؟"
                 else "نمره‌ها ثبت نشده‌اند. خارج می‌شوید؟") },
-            confirmButton = { TextButton({ ask = null; when (what) {
+            confirmButton = { SaveButton(label = "بله") { ask = null; when (what) {
                 "delete" -> delete()
                 "switch" -> target?.let(open)
                 else -> close()
-            } }) { T("بله") } },
-            dismissButton = { TextButton({ ask = null }) { T("خیر") } }
+            } } },
+            dismissButton = { CancelButton { ask = null } }
         )
     }
 }
