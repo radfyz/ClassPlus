@@ -29,7 +29,6 @@ data class SessionLog(val school: String, val className: String, val date: Strin
 private const val PREFIX = "topics:"
 private const val SEP = "\u001F"
 
-fun yearOfDate(date: String) = schoolYear(date.substring(0, 4).toInt(), date.substring(5, 7).toInt())
 private fun faText(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else it }.joinToString("")
 private fun logKey(school: String, className: String, date: String) = "$PREFIX$school$SEP$className$SEP$date"
 
@@ -107,11 +106,11 @@ internal fun TopicsDialog(school: String, className: String, date: String, class
         onDismissRequest = close,
         // A tap outside must not throw away what was typed
         properties = DialogProperties(dismissOnClickOutside = false),
-        title = { T("مباحث جلسه ${faText(date)}", size = 17) },
+        title = { T("مباحث جلسه ${showDate(date)}", size = 17) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (previous != null) {
-                    T("جلسهٔ قبل (${faText(previous.date)}):", size = 12, color = Accent)
+                    T("جلسهٔ قبل (${showDate(previous.date)}):", size = 12, color = Accent)
                     previous.topics.forEach { TopicText(it) }
                     HorizontalDivider(Modifier.padding(vertical = 6.dp))
                 }
@@ -166,7 +165,7 @@ private fun AllSessions(logs: List<SessionLog>, startClass: String, startYear: I
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton({ year-- }) { T("▶", color = Accent) }
-                    Box(Modifier.weight(1f), Alignment.Center) { T(faText("سال $year تا ${year + 1}"), size = 14) }
+                    Box(Modifier.weight(1f), Alignment.Center) { T(faText("سال ${shownYear(year)} تا ${shownYear(year) + 1}"), size = 14) }
                     TextButton({ year++ }) { T("◀", color = Accent) }
                 }
                 Box {
@@ -183,7 +182,7 @@ private fun AllSessions(logs: List<SessionLog>, startClass: String, startYear: I
                         // Sessions of a deleted class can be read but not opened
                         val exists = log.className in classes
                         Column(Modifier.fillMaxWidth().clickable(enabled = exists) { open(log) }) {
-                            T("جلسهٔ ${faNumber(i + 1)}  (${faText(log.date)})" + if (exists) " ◂" else "",
+                            T("جلسهٔ ${faNumber(i + 1)}  (${showDate(log.date)})" + if (exists) " ◂" else "",
                                 size = 12, color = Accent)
                             log.topics.forEach { TopicText(it) }
                         }
@@ -207,7 +206,7 @@ internal fun AbsenceDialog(name: String, school: String, className: String, date
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 dates.sortedDescending().forEach { date ->
-                    T(faText(date), size = 12, color = Accent)
+                    T(showDate(date), size = 12, color = Accent)
                     val log = logs.find { it.date == date }
                     if (log == null) T("مبحثی ثبت نشده", size = 13) else log.topics.forEach { TopicText(it) }
                     HorizontalDivider(Modifier.padding(vertical = 6.dp))

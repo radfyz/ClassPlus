@@ -19,6 +19,6 @@ fun setExamDay(c: Context, school: String, className: String, date: String, exam
 // Exams of the gradebook by date, so those sessions count without being marked again
 fun gradebookExamDays(c: Context, school: String, className: String): Map<String, List<String>> =
     loadExams(c, "exams:$school\u001F$className")
-        .map { latinDigits(it.date.trim()) to it.title }
-        .filter { Regex("\\d{4}/\\d{2}/\\d{2}").matches(it.first) }
+        .map { it.date to it.title }
+        .filter { Regex("\\d{4}-\\d{2}-\\d{2}").matches(it.first) }
         .groupBy({ it.first }, { it.second })

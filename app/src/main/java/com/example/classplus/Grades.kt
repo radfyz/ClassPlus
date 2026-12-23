@@ -3,8 +3,6 @@ package com.example.classplus
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import android.content.Context
-import android.icu.text.SimpleDateFormat
-import android.icu.util.ULocale
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
@@ -43,7 +41,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import androidx.compose.foundation.shape.CircleShape
 import java.text.Collator
-import java.util.Date
 import java.util.Locale
 
 private const val ABSENT = "غ"
@@ -66,8 +63,6 @@ private fun show(value: String) =
 private fun format(n: Double) = show(String.format(Locale.US, "%.2f", n).trimEnd('0').trimEnd('.'))
 
 private fun plain(n: Double) = String.format(Locale.US, "%.2f", n).trimEnd('0').trimEnd('.')
-
-private fun today() = SimpleDateFormat("yyyy/MM/dd", ULocale("fa_IR@calendar=persian")).format(Date())
 
 @Composable
 fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoster: () -> Unit,
@@ -181,7 +176,7 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoste
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f).clickable { editing = e }.padding(16.dp)) {
                                 T(listOf(e.title, e.subject).filter { it.isNotEmpty() }.joinToString(" - "))
-                                T("${e.date}  |  از ${format(e.max)}", size = 12, color = Accent)
+                                T("${showDate(e.date)}  |  از ${format(e.max)}", size = 12, color = Accent)
                             }
                             EditButton { changing = e }
                             TrashButton { deleting = e }
@@ -228,7 +223,7 @@ private fun RosterHint(open: () -> Unit) {
 private fun NewExam(old: Exam? = null, cancel: () -> Unit, done: (Exam) -> Unit) {
     var title by remember { mutableStateOf(old?.title ?: "") }
     var subject by remember { mutableStateOf(old?.subject ?: "") }
-    var date by remember { mutableStateOf(old?.date ?: today()) }
+    var date by remember { mutableStateOf(old?.date ?: todayDate()) }
     var max by remember { mutableStateOf(old?.let { plain(it.max) } ?: "20") }
     val top = max.toDoubleOrNull() ?: 0.0
     // The highest score already saved; the new maximum can't be below it
@@ -241,10 +236,10 @@ private fun NewExam(old: Exam? = null, cancel: () -> Unit, done: (Exam) -> Unit)
         // The field only shows the date; a tap anywhere on it opens the calendar
         var picking by remember { mutableStateOf(false) }
         Box {
-            OutlinedTextField(date, {}, Modifier.fillMaxWidth(), readOnly = true, label = { T("تاریخ") }, singleLine = true)
+            OutlinedTextField(showDate(date), {}, Modifier.fillMaxWidth(), readOnly = true, label = { T("تاریخ") }, singleLine = true)
             Box(Modifier.matchParentSize().clickable { picking = true })
         }
-        if (picking) JalaliDatePicker(date, { picking = false }) { date = it; picking = false }
+        if (picking) ExamDatePicker(date, { picking = false }) { date = it; picking = false }
         OutlinedTextField(show(max), { max = cleanScore(it) }, Modifier.fillMaxWidth(), label = { T("سقف نمره") },
             singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
         if (top > 0 && top < best) T("سقف نمره نمی‌تواند کمتر از بالاترین نمرهٔ ثبت‌شده (${format(best)}) باشد", size = 12, color = Accent)
@@ -341,7 +336,7 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
                                 Column {
                                     T(listOf(e.title, e.subject).filter { it.isNotEmpty() }.joinToString(" - "),
                                         color = if (e.id == exam.id) Accent else Color.Unspecified)
-                                    T(e.date, size = 11, color = Accent)
+                                    T(showDate(e.date), size = 11, color = Accent)
                                 }
                             },
                             onClick = { examMenu = false; go(e) })
@@ -355,7 +350,7 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
             }, web = {
                 shareGradePage(context,
                     listOf(heading, listOf(exam.title, exam.subject).filter { it.isNotEmpty() }.joinToString(" - "),
-                        "${exam.date}  |  نمره از ${format(exam.max)}"),
+                        "${showDate(exam.date)}  |  نمره از ${format(exam.max)}"),
                     list.map { s ->
                         val v = scores[s.code] ?: ""
                         Triple(s.code, "${s.first} ${s.last}",
@@ -364,7 +359,7 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
             }) { dark ->
                 shareScores(context,
                     listOf(heading, listOf(exam.title, exam.subject).filter { it.isNotEmpty() }.joinToString(" - "),
-                        "${exam.date}  |  نمره از ${format(exam.max)}"),
+                        "${showDate(exam.date)}  |  نمره از ${format(exam.max)}"),
                     if (showCode) "کد ملی" else "نام و نام خانوادگی",
                     // Every student, in the chosen order, whatever the search box shows
                     list.map { s ->
@@ -506,7 +501,7 @@ private fun StudentGrades(heading: String, s: Student, exams: List<Exam>, close:
                     val v = e.scores[s.code]
                     val text = if (v == null) "-" else if (v == ABSENT) "غایب" else "${show(v)} از ${format(e.max)}"
                     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                        T("${e.title} (${e.date})", Modifier.weight(1f), 13)
+                        T("${e.title} (${showDate(e.date)})", Modifier.weight(1f), 13)
                         T(text)
                     }
                 }

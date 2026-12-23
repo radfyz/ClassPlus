@@ -1,5 +1,6 @@
 package com.example.classplus
 
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.toArgb
 import android.app.Activity
 import android.content.Context
@@ -91,6 +92,7 @@ class MainActivity : ComponentActivity() {
         migrateToRoom(this)
         migrateSettings(this)
         migrateSubjects(this)
+        CalendarChoice.load(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
                 primary = Accent, background = PageBg, surface = PageBg,
@@ -316,11 +318,41 @@ fun App(resumes: Int) {
             Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton({ scope.launch { drawer.open() } }) { MenuIcon() }
                 T("‎Class+‎", Modifier.weight(1f).wrapContentWidth(), 20)
-                // Left menu, to be completed later
-                TextButton({ Toast.makeText(context, "به‌زودی", Toast.LENGTH_SHORT).show() }) { T("⋮", size = 24) }
+                var menu by remember { mutableStateOf(false) }
+                var settings by remember { mutableStateOf(false) }
+                Box {
+                    TextButton({ menu = true }) { T("⋮", size = 24) }
+                    DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem(text = { T("تنظیمات") }, onClick = { menu = false; settings = true })
+                    }
+                }
+                if (settings) SettingsDialog { settings = false }
             }
         }
     }
+}
+
+// A tap on a calendar applies it at once
+@Composable
+private fun SettingsDialog(close: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = close,
+        title = { T("تنظیمات", size = 17) },
+        text = {
+            Column {
+                T("تقویم", size = 13, color = Accent)
+                listOf(false to "شمسی", true to "میلادی").forEach { (value, label) ->
+                    Row(Modifier.fillMaxWidth().clickable { CalendarChoice.choose(context, value) },
+                        verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(CalendarChoice.gregorian == value, { CalendarChoice.choose(context, value) })
+                        T(label)
+                    }
+                }
+            }
+        },
+        confirmButton = { CancelButton(close) }
+    )
 }
 
 // The chosen school and class, saved between runs

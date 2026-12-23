@@ -1,8 +1,6 @@
 package com.example.classplus
 
 import android.content.Context
-import android.icu.text.SimpleDateFormat
-import android.icu.util.ULocale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -45,13 +43,12 @@ private fun sessionDays(c: Context, school: String, className: String, storeKey:
     val weekdays = mutableMapOf<Int, Set<Int>>()
     val taught = loadLogs(c).filter { it.school == school && it.className == className }.map { it.date }.toSet()
     val exams = loadMarkedExamDays(c, school, className) + gradebookExamDays(c, school, className).keys
-    val format = SimpleDateFormat("yyyy/MM/dd", ULocale("en_US@calendar=persian"))
     val day = Calendar.getInstance()
     val days = mutableListOf<Int>()
     var scheduled = false
     for (back in 0..MAX_DAYS_BACK) {
-        val date = format.format(day.time)
-        val year = schoolYear(date.substring(0, 4).toInt(), date.substring(5, 7).toInt())
+        val date = storedDate(day.time)
+        val year = yearOfDate(date)
         val inTimetable = day.get(Calendar.DAY_OF_WEEK) % 7 in
             weekdays.getOrPut(year) { classWeekdays(c, year, school, className) }
         if (inTimetable) scheduled = true
@@ -61,22 +58,14 @@ private fun sessionDays(c: Context, school: String, className: String, storeKey:
     return if (scheduled) days else emptyList()
 }
 
-// How many days before today a "yyyy/MM/dd" Jalali date is
+// How many days before today a stored date is; null for a future date
 private fun daysBackOf(date: String): Int? {
-    val format = SimpleDateFormat("yyyy/MM/dd", ULocale("en_US@calendar=persian"))
     val day = Calendar.getInstance()
     for (back in 0..MAX_DAYS_BACK) {
-        if (format.format(day.time) == date) return back
+        if (storedDate(day.time) == date) return back
         day.add(Calendar.DAY_OF_YEAR, -1)
     }
     return null
-}
-
-// A Jalali date with its weekday; a future date is shown as plain digits
-private fun longDate(date: String, daysBack: Int?): String {
-    if (daysBack == null) return date.map { if (it.isDigit()) '۰' + (it - '0') else it }.joinToString("")
-    val day = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -daysBack) }
-    return SimpleDateFormat("EEEE d MMMM yyyy", ULocale("fa_IR@calendar=persian")).format(day.time)
 }
 
 @Composable
@@ -116,9 +105,8 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, close: (
     val older = days.firstOrNull { it > daysBack }
     val newer = days.lastOrNull { it < daysBack }
     val time = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -daysBack) }.time
-    // Latin digits keep the stored date independent of the display
-    val date = SimpleDateFormat("yyyy/MM/dd", ULocale("en_US@calendar=persian")).format(time)
-    val shownDate = SimpleDateFormat("EEEE d MMMM yyyy", ULocale("fa_IR@calendar=persian")).format(time)
+    val date = storedDate(time)
+    val shownDate = longDate(date)
     val all = remember(storeKey, changes, history.version) { loadAttendance(context, storeKey) }
     val day = all.optJSONObject(date) ?: JSONObject()
 
@@ -150,7 +138,7 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, close: (
         setAttendance(context, storeKey, date, code, status)
         changes++
     }
-    fun yearOf(d: String) = schoolYear(d.substring(0, 4).toInt(), d.substring(5, 7).toInt())
+    fun yearOf(d: String) = yearOfDate(d)
     fun total(code: String, status: String) =
         all.keys().asSequence().count { yearOf(it) == yearOf(date) && all.getJSONObject(it).optString(code) == status }
 
@@ -217,7 +205,7 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, close: (
                         Column(Modifier.fillMaxWidth()
                                 .clickable(enabled = back != null) { back?.let { picked = it; examsOnly = false } }
                                 .padding(vertical = 10.dp)) {
-                            T(longDate(d, back))
+                            T(longDate(d))
                             val titles = graded[d]?.filter { it.isNotBlank() }?.joinToString("، ") ?: ""
                             if (titles.isNotEmpty()) T(titles, size = 12, color = Accent)
                             T("غایب: ${faNumber(absentCount)}", size = 11, color = Accent)

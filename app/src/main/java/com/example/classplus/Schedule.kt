@@ -213,7 +213,7 @@ fun Schedule(drafts: MutableMap<String, ClassList>, history: History, close: () 
         else PageHeader("برنامهٔ هفتگی", selection, history, editable = true)
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton({ year-- }) { T("▶", color = Accent) }
-            Box(Modifier.weight(1f), Alignment.Center) { T("سال تحصیلی $year تا ${year + 1}") }
+            Box(Modifier.weight(1f), Alignment.Center) { T("سال تحصیلی ${shownYear(year)} تا ${shownYear(year) + 1}") }
             TextButton({ year++ }) { T("◀", color = Accent) }
             val ready = if (allSchools) selection.schools.isNotEmpty() else selection.school.isNotEmpty()
             if (ready) ThemedShareButton { dark ->
@@ -294,7 +294,7 @@ private fun shareWeek(context: Context, year: Int, schools: List<String>, all: B
     }
     shareTimetable(context,
         listOf("برنامهٔ هفتگی · " + if (all) "همهٔ مدارس" else shortSchool(schools.first()),
-            "سال تحصیلی ${faNumber(year)} تا ${faNumber(year + 1)}"),
+            "سال تحصیلی ${faNumber(shownYear(year))} تا ${faNumber(shownYear(year) + 1)}"),
         Days, cells, dark)
 }
 

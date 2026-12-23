@@ -1,7 +1,6 @@
 package com.example.classplus
 
 import android.icu.util.Calendar
-import android.icu.util.ULocale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -15,24 +14,23 @@ import androidx.compose.ui.unit.dp
 private val Months = listOf("فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور",
     "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند")
 
-private fun persian() = Calendar.getInstance(ULocale("fa_IR@calendar=persian"))
+private val GregorianMonths = listOf("ژانویه", "فوریه", "مارس", "آوریل", "مه", "ژوئن",
+    "ژوئیه", "اوت", "سپتامبر", "اکتبر", "نوامبر", "دسامبر")
 private fun persianDigits(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else it }.joinToString("")
 
-// The Jalali calendar as a dialog. Dates are "yyyy/MM/dd" in Persian digits.
+// The chosen calendar as a dialog. It takes and returns stored dates.
 @Composable
-internal fun JalaliDatePicker(selected: String, dismiss: () -> Unit, pick: (String) -> Unit) {
-    val today = remember {
-        persian().run { Triple(get(Calendar.YEAR), get(Calendar.MONTH), get(Calendar.DAY_OF_MONTH)) }
-    }
-    val start = remember {
-        val p = latinDigits(selected).split('/').mapNotNull { it.toIntOrNull() }
-        if (p.size == 3 && p[1] in 1..12) Triple(p[0], p[1] - 1, p[2]) else today
-    }
+internal fun ExamDatePicker(selected: String, dismiss: () -> Unit, pick: (String) -> Unit) {
+    val months = if (CalendarChoice.gregorian) GregorianMonths else Months
+    fun parts(time: java.util.Date) = shownCalendar().apply { this.time = time }
+        .run { Triple(get(Calendar.YEAR), get(Calendar.MONTH), get(Calendar.DAY_OF_MONTH)) }
+    val today = remember { parts(java.util.Date()) }
+    val start = remember { parseDate(selected)?.let { parts(it) } ?: today }
     // Months counted from year 0, so the arrows can step across years
     var shown by remember { mutableStateOf(start.first * 12 + start.second) }
     val year = shown / 12
     val month = shown % 12
-    val first = persian().apply { clear(); set(year, month, 1, 12, 0) }
+    val first = shownCalendar().apply { clear(); set(year, month, 1, 12, 0) }
     val blanks = first.get(Calendar.DAY_OF_WEEK) % 7   // Saturday = 0
     val length = first.getActualMaximum(Calendar.DAY_OF_MONTH)
 
@@ -44,7 +42,7 @@ internal fun JalaliDatePicker(selected: String, dismiss: () -> Unit, pick: (Stri
                 // In RTL the first button is on the right: previous month
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton({ shown-- }) { T("▶", color = Accent) }
-                    Box(Modifier.weight(1f), Alignment.Center) { T(persianDigits("${Months[month]} $year")) }
+                    Box(Modifier.weight(1f), Alignment.Center) { T(persianDigits("${months[month]} $year")) }
                     TextButton({ shown++ }) { T("◀", color = Accent) }
                 }
                 Row {
@@ -62,7 +60,7 @@ internal fun JalaliDatePicker(selected: String, dismiss: () -> Unit, pick: (Stri
                                 Box(Modifier.fillMaxSize()
                                     .background(if (date == start) ButtonFill else Color.Transparent)
                                     .clickable {
-                                        pick(persianDigits("%d/%02d/%02d".format(java.util.Locale.US, year, month + 1, day)))
+                                        pick(storedDate(shownCalendar().apply { clear(); set(year, month, day, 12, 0) }.time))
                                     }, Alignment.Center) {
                                     T(persianDigits("$day"), size = 13,
                                         color = if (date == start) Ink else if (date == today) Accent else Color.Unspecified)
