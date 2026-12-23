@@ -71,6 +71,7 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoste
     val selection = remember { Selection(context, drafts, history) }
     var changing by remember { mutableStateOf<Exam?>(null) }
     var deleting by remember { mutableStateOf<Exam?>(null) }
+    var stats by remember { mutableStateOf<Exam?>(null) }
     var sort by remember { mutableStateOf(Sort.FAMILY) }
     var showCode by remember { mutableStateOf(false) }
     val school = selection.school
@@ -106,10 +107,12 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoste
     deleting?.let { e ->
         ConfirmDialog("این آزمون و نمره‌هایش حذف شود؟", { deleting = null }) {
             history.clear()
+            dropExamPhotos(context, e.id)
             store(exams.filterNot { it.id == e.id })
         }
     }
     val heading = "$school  |  $className"
+    stats?.let { StatsDialog(it, students) { stats = null } }
 
     val exam = editing
     val shown = student
@@ -125,6 +128,7 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoste
             },
             delete = {
                 history.clear()
+                dropExamPhotos(context, exam.id)
                 exams = exams.filterNot { it.id == exam.id }
                 saveExams(context, examsKey, exams)
                 editing = null
@@ -178,6 +182,7 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoste
                                 T(listOf(e.title, e.subject).filter { it.isNotEmpty() }.joinToString(" - "))
                                 T("${showDate(e.date)}  |  از ${format(e.max)}", size = 12, color = Accent)
                             }
+                            TextButton({ stats = e }) { T("آمار", size = 13) }
                             EditButton { changing = e }
                             TrashButton { deleting = e }
                         }
@@ -271,6 +276,14 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
     SideEffect { unsavedScores = { !exists || filled() != exam.scores } }
     DisposableEffect(Unit) { onDispose { unsavedScores = null } }
     var target by remember { mutableStateOf<Exam?>(null) }
+    var paper by remember { mutableStateOf<Student?>(null) }
+    paper?.let { s ->
+        val v = scores[s.code] ?: ""
+        PaperScreen(exam.id, s.code, "${s.first} ${s.last}", v, exam.max) { result ->
+            if (result != null) scores[s.code] = result
+            paper = null
+        }
+    }
     var examMenu by remember { mutableStateOf(false) }
     fun go(other: Exam) {
         if (other.id == exam.id) return
@@ -395,8 +408,11 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
                 Row(Modifier.height(52.dp)) {
                     Cell(0.5f) { T(faNumber(i + 1)) }
                     Cell(2f) {
+                        // A tap on the name opens the score keys and the camera
+                        Box(Modifier.fillMaxSize().clickable { paper = s }, Alignment.Center) {
                         // The national code takes the place of the name; a student without one keeps the name
                         T(if (showCode && s.code.isNotBlank()) s.code else "${s.first} ${s.last}", size = 13)
+                        }
                     }
                     Cell(1f) {
                         if (absent) T("غایب", color = Accent)
@@ -496,6 +512,7 @@ private fun StudentGrades(heading: String, s: Student, exams: List<Exam>, close:
                 item {
                     T("${subject.ifEmpty { "بدون نام درس" }}  |  میانگین از ۲۰: ${average(list)}",
                         Modifier.padding(top = 16.dp, bottom = 8.dp), color = Accent)
+                    ProgressChart(s.code, list)
                 }
                 items(list) { e ->
                     val v = e.scores[s.code]
@@ -504,6 +521,8 @@ private fun StudentGrades(heading: String, s: Student, exams: List<Exam>, close:
                         T("${e.title} (${showDate(e.date)})", Modifier.weight(1f), 13)
                         T(text)
                     }
+                    val compare = compareToClass(e, s.code)
+                    if (compare.isNotEmpty()) T(compare, size = 11, color = Accent)
                 }
             }
         }

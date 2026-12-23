@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.foundation.clickable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
@@ -13,6 +14,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 
 private const val FORMAT = 1
 
@@ -80,33 +85,75 @@ private fun restore(c: Context, b: Backup) {
 
 class BackupActions(val save: () -> Unit, val load: () -> Unit)
 
+private const val DATA = "backup.json"
+private const val PHOTOS = "photos/"
+
+// A zip of the data and the photos, written one file at a time so memory is not filled
+private fun writeZip(c: Context, uri: Uri, text: String, photos: Boolean) {
+    val exams = ClassDb.get(c).dao().allExams().map { it.id }.toSet()
+    ZipOutputStream(c.contentResolver.openOutputStream(uri, "wt")!!).use { zip ->
+        zip.putNextEntry(ZipEntry(DATA))
+        zip.write(text.toByteArray())
+        photoFiles(c).filter { photos && it.length() > 0 && photoExam(it) in exams }.forEach { photo ->
+            zip.putNextEntry(ZipEntry(PHOTOS + photo.name))
+            photo.inputStream().use { it.copyTo(zip) }
+        }
+    }
+}
+
+private fun isZip(f: File) = f.inputStream().use { it.read() == 'P'.code && it.read() == 'K'.code }
+
+// Backups of earlier versions are plain JSON, without photos
+private fun readData(f: File): Backup = readBackup(
+    if (!isZip(f)) f.readText()
+    else ZipFile(f).use { zip -> zip.getInputStream(zip.getEntry(DATA)!!).use { it.readBytes().decodeToString() } })
+
+private fun restorePhotos(c: Context, f: File) {
+    if (!isZip(f)) return
+    val dir = File(c.filesDir, "photos").apply { mkdirs() }
+    ZipFile(f).use { zip ->
+        zip.entries().asSequence().filter { it.name.startsWith(PHOTOS) && !it.isDirectory }.forEach { entry ->
+            // Only the bare name, so nothing is written outside the photo folder
+            zip.getInputStream(entry).use { input ->
+                File(dir, File(entry.name).name).outputStream().use { input.copyTo(it) }
+            }
+        }
+    }
+}
+
 // The system's file window offers both the phone's storage and Google Drive
 @Composable
 fun rememberBackupActions(): BackupActions {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var asking by remember { mutableStateOf(false) }
+    var withPhotos by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
     var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
     fun toast(m: String) = Toast.makeText(context, m, Toast.LENGTH_LONG).show()
 
-    val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
+    val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri: Uri? ->
         if (uri != null) scope.launch {
             val done = runCatching {
-                val bytes = backupText(context).toByteArray()
-                withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(bytes) } }
+                val text = backupText(context)
+                withContext(Dispatchers.IO) { writeZip(context, uri, text, withPhotos) }
             }.isSuccess
             toast(if (done) "پشتیبان ذخیره شد." else "ذخیرهٔ پشتیبان انجام نشد.")
         }
     }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) scope.launch {
+            val file = File(context.cacheDir, "restore.tmp")
             val backup = runCatching {
-                readBackup(withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }
-                })
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)!!.use { input ->
+                        file.outputStream().use { input.copyTo(it) }
+                    }
+                    readData(file)
+                }
             }.getOrNull()
             if (backup == null) toast("این فایل پشتیبان ClassPlus نیست یا خوانده نشد.")
             else pending = {
-                if (runCatching { restore(context, backup) }.isSuccess) {
+                if (runCatching { restorePhotos(context, file); restore(context, backup) }.isSuccess) {
                     toast("پشتیبان بازیابی شد.")
                     // Start over, so no page keeps the old data
                     (context as Activity).recreate()
@@ -117,7 +164,22 @@ fun rememberBackupActions(): BackupActions {
     pending?.let { yes ->
         ConfirmDialog("همهٔ داده‌های فعلی با داده‌های این فایل جایگزین شوند؟", { pending = null }, yes)
     }
+    if (asking) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { asking = false },
+        text = {
+            androidx.compose.foundation.layout.Row(
+                androidx.compose.ui.Modifier.clickable { withPhotos = !withPhotos },
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                androidx.compose.material3.Checkbox(withPhotos, { withPhotos = it })
+                T("همراه با عکس‌ها")
+            }
+        },
+        confirmButton = { IconPill(true) {
+            asking = false
+            create.launch("ClassPlus-backup-${todayDate()}.zip")
+        } },
+        dismissButton = { CancelButton { asking = false } })
     return BackupActions(
-        save = { create.launch("ClassPlus-backup-${todayDate()}.json") },
+        save = { asking = true },
         load = { open.launch(arrayOf("*/*")) })
 }

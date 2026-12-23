@@ -196,6 +196,8 @@ fun setAttendance(c: Context, key: String, date: String, code: String, status: S
 // Students, exams and attendance follow a renamed class; toSchool == null deletes them
 fun moveClassData(c: Context, school: String, from: String, toSchool: String?, to: String) {
     val d = dao(c)
+    // Read before the exams are deleted, so their photos can be removed afterwards
+    val gone = if (toSchool == null) d.exams(school, from).map { it.id } else emptyList()
     ClassDb.get(c).runInTransaction {
         if (toSchool == null) {
             d.deleteStudents(school, from)
@@ -219,6 +221,7 @@ fun moveClassData(c: Context, school: String, from: String, toSchool: String?, t
             }
         }
     }
+    gone.forEach { dropExamPhotos(c, it) }
 }
 
 // Copies data of earlier versions into the database, once. The old values are kept as a backup.

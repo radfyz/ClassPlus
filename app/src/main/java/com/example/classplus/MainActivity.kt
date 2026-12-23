@@ -363,6 +363,8 @@ private fun SettingsButton(onClick: () -> Unit) {
 private fun SettingsDialog(close: () -> Unit) {
     val context = LocalContext.current
     val backup = rememberBackupActions()
+    var photoList by remember { mutableStateOf(false) }
+    if (photoList) ExamPhotosDialog { photoList = false }
     AlertDialog(
         onDismissRequest = close,
         title = { T("تنظیمات", size = 17) },
@@ -380,6 +382,7 @@ private fun SettingsDialog(close: () -> Unit) {
                 T("پشتیبان (گوشی یا گوگل‌درایو)", size = 13, color = Accent)
                 TextButton(backup.save) { T("تهیهٔ پشتیبان") }
                 TextButton(backup.load) { T("بازیابی پشتیبان") }
+                TextButton({ photoList = true }) { T("حذف عکس‌های یک آزمون") }
             }
         },
         confirmButton = { CancelButton(close) }
@@ -562,8 +565,8 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
                         T("این کلاس از قبل لیست دارد.")
                         Spacer(Modifier.height(8.dp))
                         val flush = PaddingValues(0.dp)
-                        TextButton({ imported = null; addImported(found, true) }, contentPadding = flush) { T("جایگزین لیست فعلی شود") }
-                        TextButton({ imported = null; addImported(found, false) }, contentPadding = flush) { T("به لیست فعلی اضافه شود") }
+                        TextButton({ imported = null; addImported(found, true) }, contentPadding = flush) { T("جایگزین لیست فعلی شود.") }
+                        TextButton({ imported = null; addImported(found, false) }, contentPadding = flush) { T("به لیست فعلی اضافه شود.") }
                     }
                 }
             },

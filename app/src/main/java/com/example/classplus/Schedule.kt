@@ -210,7 +210,7 @@ fun Schedule(drafts: MutableMap<String, ClassList>, history: History, close: () 
     fun keep(key: String, on: Boolean) = prefs(context).edit().putString(key, if (on) "1" else "").apply()
     LaunchedEffect(selection.school) { addRecent(context, Recent("schedule", selection.school)) }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        if (allSchools) T("برنامهٔ هفتگی | همهٔ مدارس", Modifier.padding(16.dp), 19)
+        if (allSchools) T("برنامهٔ هفتگی/ همهٔ مدارس", Modifier.padding(16.dp), 19)
         else PageHeader("برنامهٔ هفتگی", selection, history, editable = true)
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton({ year-- }) { T("▶", color = Accent) }
@@ -294,7 +294,7 @@ private fun shareWeek(context: Context, year: Int, schools: List<String>, all: B
         }
     }
     shareTimetable(context,
-        listOf("برنامهٔ هفتگی | " + if (all) "همهٔ مدارس" else shortSchool(schools.first()),
+        listOf("برنامهٔ هفتگی/ " + if (all) "همهٔ مدارس" else shortSchool(schools.first()),
             "سال تحصیلی ${faNumber(shownYear(year))} تا ${faNumber(shownYear(year) + 1)}"),
         Days, cells, dark, shadeEmpty = all)
 }
