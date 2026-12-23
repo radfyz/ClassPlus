@@ -227,14 +227,13 @@ fun Schedule(drafts: MutableMap<String, ClassList>, history: History, close: () 
             SubjectButton(year, school, className) { subjects++ }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (allSchools) AllSchoolsTimetable(year, selection.schools, schoolFirst, schoolOnly)
+            if (allSchools) AllSchoolsTimetable(year, selection.schools, schoolFirst, schoolOnly) {
+                Option("نام مدرسه بزرگ و نام کلاس کوچک", schoolFirst) { schoolFirst = it; keep(SCHOOL_FIRST, it) }
+                Option("فقط نام مدرسه (بدون نام کلاس)", schoolOnly) { schoolOnly = it; keep(SCHOOL_ONLY, it) }
+            }
             else if (school.isEmpty()) Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
                 T("ابتدا مدرسه را انتخاب کنید", color = Accent)
             } else key(year, school, subjects) { Timetable(year, school, selection.classes, history) }
-        }
-        if (allSchools) {
-            Option("نام مدرسه بزرگ و نام کلاس کوچک", schoolFirst) { schoolFirst = it; keep(SCHOOL_FIRST, it) }
-            Option("فقط نام مدرسه (بدون نام کلاس)", schoolOnly) { schoolOnly = it; keep(SCHOOL_ONLY, it) }
         }
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // Three buttons share the width, so less side padding keeps each label whole
@@ -301,7 +300,8 @@ private fun shareWeek(context: Context, year: Int, schools: List<String>, all: B
 
 // The same table holding every school's lessons, for viewing only
 @Composable
-private fun AllSchoolsTimetable(year: Int, schools: List<String>, schoolFirst: Boolean, schoolOnly: Boolean) {
+private fun AllSchoolsTimetable(year: Int, schools: List<String>, schoolFirst: Boolean, schoolOnly: Boolean,
+                                options: @Composable ColumnScope.() -> Unit) {
     val context = LocalContext.current
     val weeks = remember(year, schools) { schools.map { it to loadWeek(context, weekKey(year, it)) } }
     val columns = weeks.maxOfOrNull { (_, week) -> Days.indices.maxOf { periodCount(week, it) } } ?: DEFAULT_PERIODS
@@ -324,7 +324,7 @@ private fun AllSchoolsTimetable(year: Int, schools: List<String>, schoolFirst: B
                                 if (className.isNotEmpty()) {
                                     val subject = week.optString("s${day}_$i")
                                         .ifEmpty { loadSubject(context, year, school, className) }
-                                    allSchoolsLines(className, subject, school, schoolFirst, schoolOnly).forEach { (text, small) ->
+                                    allSchoolsLines(className, subject, shortSchool(school), schoolFirst, schoolOnly).forEach { (text, small) ->
                                         if (small) T(text, size = 9, color = Accent) else T(text, size = 11)
                                     }
                                 }
@@ -334,6 +334,9 @@ private fun AllSchoolsTimetable(year: Int, schools: List<String>, schoolFirst: B
                 }
             }
         }
+        // Right under the table, within easy reach
+        Spacer(Modifier.height(8.dp))
+        options()
     }
 }
 
