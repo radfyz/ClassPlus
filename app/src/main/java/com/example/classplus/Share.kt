@@ -201,7 +201,7 @@ private fun send(context: Context, bitmap: Bitmap, name: String, chooser: String
     sendFile(context, file, "image/png", chooser)
 }
 
-private fun sendFile(context: Context, file: File, mime: String, chooser: String) {
+internal fun sendFile(context: Context, file: File, mime: String, chooser: String) {
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.share", file)
     val send = Intent(Intent.ACTION_SEND).apply {
         type = mime

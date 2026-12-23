@@ -1,0 +1,90 @@
+package com.example.classplus
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.pdf.PdfDocument
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import androidx.core.content.res.ResourcesCompat
+import java.io.File
+
+// The yearly plan as the school's form: one A4 page, weeks 1 and 2 (then 3 and 4) side by side
+internal fun sharePlanPdf(context: Context, plan: Plan) {
+    val document = PdfDocument()
+    val page = document.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
+    val canvas = page.canvas
+    val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = ResourcesCompat.getFont(context, R.font.vazirmatn_text)
+        color = Color.BLACK
+    }
+    val fill = Paint()
+    val line = Paint().apply { color = Color.BLACK; style = Paint.Style.STROKE }
+
+    // A boxed cell; the text wraps and gets smaller until it fits
+    fun cell(x: Float, y: Float, w: Float, h: Float, value: String, size: Float = 8f, back: Int = Color.WHITE, border: Float = 0.6f) {
+        fill.color = back
+        canvas.drawRect(x, y, x + w, y + h, fill)
+        line.strokeWidth = border
+        canvas.drawRect(x, y, x + w, y + h, line)
+        var s = size
+        fun layout(): StaticLayout {
+            text.textSize = s
+            return StaticLayout.Builder.obtain(value, 0, value.length, text, (w - 4).toInt())
+                .setAlignment(Layout.Alignment.ALIGN_CENTER).setIncludePad(false).build()
+        }
+        var result = layout()
+        while (result.height > h - 1 && s > 3f) { s -= 0.5f; result = layout() }
+        canvas.save()
+        canvas.translate(x + 2, y + (h - result.height) / 2)
+        result.draw(canvas)
+        canvas.restore()
+    }
+
+    cell(20f, 20f, 555f, 40f, "طرح درس سالانهٔ ${plan.name}", 15f, border = 0f)
+    val grey = Color.rgb(217, 217, 217)
+    val widths = listOf(40f, 100f, 110f)
+    // Right to left: month, then week, pages and title of each half
+    var x = 520f
+    val top = 66f
+    cell(x, top, 55f, 22f, "ماه", 10f, grey, 1.2f)
+    repeat(2) {
+        listOf("هفته", "صفحات/فصل‌ها", "عناوین درس").forEachIndexed { i, label ->
+            x -= widths[i]
+            cell(x, top, widths[i], 22f, label, 10f, grey, 1.2f)
+        }
+    }
+
+    val items = plan.items.associateBy { it.id }
+    val row = (822f - top - 22f) / (MONTHS.size * 2 * plan.perWeek)
+    var y = top + 22f
+    MONTHS.forEachIndexed { m, month ->
+        val monthHeight = row * plan.perWeek * 2
+        cell(520f, y, 55f, monthHeight, month, 11f, grey, 1.2f)
+        for (pair in 0..1) {
+            var right = 520f
+            for (half in 0..1) {
+                val w = pair * 2 + half
+                right -= widths[0]
+                cell(right, y, widths[0], row * plan.perWeek, WEEKS[w], 10f)
+                for (n in 0 until plan.perWeek) {
+                    val item = items[slot(m, w, n)]
+                    val back = if (item?.exam == true) Color.YELLOW else Color.WHITE
+                    cell(right - widths[1], y + n * row, widths[1], row, item?.pages?.ifBlank { null } ?: "..........", back = back)
+                    cell(right - widths[1] - widths[2], y + n * row, widths[2], row, item?.title ?: "..........", back = back)
+                }
+                right -= widths[1] + widths[2]
+            }
+            y += row * plan.perWeek
+        }
+        line.strokeWidth = 1.6f
+        canvas.drawLine(20f, y, 575f, y, line)
+    }
+
+    document.finishPage(page)
+    val file = File(File(context.cacheDir, "share").apply { mkdirs() }, "lesson-plan.pdf")
+    file.outputStream().use { document.writeTo(it) }
+    document.close()
+    sendFile(context, file, "application/pdf", "اشتراک‌گذاری طرح درس")
+}

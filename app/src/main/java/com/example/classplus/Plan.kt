@@ -1,11 +1,16 @@
 package com.example.classplus
 
 import android.content.Context
+import android.icu.text.SimpleDateFormat
+import android.icu.util.ULocale
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.lazy.rememberLazyListState
+import java.util.Date
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -21,8 +26,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 // A yearly lesson plan stands on its own; several classes, even of different schools, can use it
-data class PlanItem(val id: Long, val title: String, val pages: String, val solved: String)
-data class Plan(val id: Long, val name: String, val items: List<PlanItem>)
+// The id of an item is its place in the yearly table: month, week, session
+data class PlanItem(val id: Long, val title: String, val pages: String, val solved: String, val exam: Boolean = false)
+data class Plan(val id: Long, val name: String, val items: List<PlanItem>, val perWeek: Int = 2)
+
+internal val MONTHS = listOf("مهر", "آبان", "آذر", "دی", "بهمن", "اسفند", "فروردین", "اردیبهشت", "خرداد")
+internal val WEEKS = listOf("اول", "دوم", "سوم", "چهارم")
+private val ExamYellow = Color(0xFFFFEB3B)
+internal fun slot(month: Int, week: Int, session: Int) = (month * 100 + week * 10 + session + 1).toLong()
 
 fun planOfKey(school: String, className: String) = "planOf:$school\u001F$className"
 fun planDoneKey(school: String, className: String) = "planDone:$school\u001F$className"
@@ -34,8 +45,10 @@ fun loadPlans(c: Context): List<Plan> {
         val items = p.getJSONArray("items")
         Plan(p.getLong("id"), p.getString("name"), List(items.length()) { j ->
             val o = items.getJSONObject(j)
-            PlanItem(o.getLong("id"), o.getString("t"), o.getString("p"), o.getString("s"))
-        })
+            // Plans of version 1.36 were plain lists: they fill the table in order
+            val id = o.getLong("id").let { if (it < 10000) it else slot(j / 8, j / 2 % 4, j % 2) }
+            PlanItem(id, o.getString("t"), o.getString("p"), o.getString("s"), o.optBoolean("e"))
+        }, p.optInt("w", 2))
     }
 }
 
@@ -43,8 +56,8 @@ private fun savePlans(c: Context, plans: List<Plan>) {
     val a = JSONArray()
     plans.forEach { p ->
         val items = JSONArray()
-        p.items.forEach { items.put(JSONObject().put("id", it.id).put("t", it.title).put("p", it.pages).put("s", it.solved)) }
-        a.put(JSONObject().put("id", p.id).put("name", p.name).put("items", items))
+        p.items.forEach { items.put(JSONObject().put("id", it.id).put("t", it.title).put("p", it.pages).put("s", it.solved).put("e", it.exam)) }
+        a.put(JSONObject().put("id", p.id).put("name", p.name).put("items", items).put("w", p.perWeek))
     }
     store(c).edit().putString("plans", a.toString()).apply()
 }
@@ -66,8 +79,14 @@ fun setPlanDone(c: Context, school: String, className: String, done: Set<Long>) 
 fun tickPlan(c: Context, school: String, className: String, titles: List<String>) {
     val plan = planOf(c, school, className) ?: return
     val names = titles.map { normalizeName(it) }.filter { it.isNotEmpty() }.toSet()
-    val taught = plan.items.filter { normalizeName(it.title) in names }.map { it.id }
-    setPlanDone(c, school, className, planDone(c, school, className) + taught)
+    var done = planDone(c, school, className)
+    val items = plan.items.sortedBy { it.id }
+    names.forEach { name ->
+        val same = items.filter { normalizeName(it.title) == name }
+        // Saving the same session again must not tick the next one
+        if (same.none { it.id in done }) same.firstOrNull()?.let { done = done + it.id }
+    }
+    setPlanDone(c, school, className, done)
 }
 
 @Composable
@@ -79,6 +98,10 @@ internal fun PlanIcon(color: Color = Ink) = Canvas(Modifier.size(22.dp)) {
         drawLine(color, Offset(size.width * 0.32f, size.height * it), Offset(size.width * 0.68f, size.height * it), w)
     }
 }
+
+@Composable
+private fun TableCell(modifier: Modifier, content: @Composable () -> Unit) =
+    Box(modifier.border(0.5.dp, SoftLine).heightIn(min = 40.dp).padding(3.dp), Alignment.Center) { content() }
 
 @Composable
 fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: () -> Unit) {
@@ -110,34 +133,67 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (plan == null) Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
                 T(if (ready) "برای این کلاس هنوز طرح درسی انتخاب نشده است" else "ابتدا مدرسه و کلاس را انتخاب کنید", color = Accent)
-            } else LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-                itemsIndexed(plan.items, key = { _, it -> it.id }) { i, item ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f).clickable { editing = item }) {
-                            T("جلسه ${faNumber(i + 1)}: ${item.title}")
-                            if (item.pages.isNotBlank()) T("صفحه: ${item.pages}", size = 12, color = Accent)
+            } else {
+                // Opens at the current month
+                val month = remember {
+                    val m = SimpleDateFormat("M", ULocale("en_US@calendar=persian")).format(Date()).toInt()
+                    ((m + 5) % 12).let { if (it < MONTHS.size) it else 0 }
+                }
+                val bySlot = plan.items.associateBy { it.id }
+                LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                        state = rememberLazyListState(month)) {
+                    items(MONTHS.size) { m ->
+                        Column(Modifier.padding(bottom = 12.dp).border(2.dp, Accent)) {
+                            T(MONTHS[m], Modifier.fillMaxWidth().background(ButtonFill).padding(6.dp).wrapContentWidth(), 17)
+                            Row {
+                                TableCell(Modifier.width(48.dp)) { T("هفته", size = 11) }
+                                TableCell(Modifier.weight(1f)) { T("صفحات/فصل‌ها", size = 11) }
+                                TableCell(Modifier.weight(1.2f)) { T("عناوین درس", size = 11) }
+                                Spacer(Modifier.width(36.dp))
+                            }
+                            WEEKS.forEachIndexed { w, week ->
+                                Row(Modifier.border(1.dp, Accent).height(IntrinsicSize.Min)) {
+                                    TableCell(Modifier.width(48.dp).fillMaxHeight()) { T(week, size = 12) }
+                                    Column(Modifier.weight(1f)) {
+                                        repeat(plan.perWeek) { n ->
+                                            val id = slot(m, w, n)
+                                            val item = bySlot[id]
+                                            val yellow = item?.exam == true
+                                            val ink = if (yellow) Color.Black else Ink
+                                            Row(Modifier.height(IntrinsicSize.Min)) {
+                                                Row(Modifier.weight(1f).background(if (yellow) ExamYellow else Color.Transparent)
+                                                        .clickable { editing = item ?: PlanItem(id, "", "", "") }) {
+                                                    TableCell(Modifier.weight(1f)) { T(item?.pages?.ifBlank { null } ?: "…", size = 11, color = ink) }
+                                                    TableCell(Modifier.weight(1.2f)) { T(item?.title ?: "…", size = 11, color = ink) }
+                                                }
+                                                Box(Modifier.width(36.dp).heightIn(min = 40.dp).clickable(enabled = item != null) {
+                                                    setPlanDone(context, school, className, if (id in done) done - id else done + id)
+                                                    changes++
+                                                }, Alignment.Center) { if (item != null) TickBox(id in done) }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
-                        Box(Modifier.size(44.dp).clickable {
-                            setPlanDone(context, school, className, if (item.id in done) done - item.id else done + item.id)
-                            changes++
-                        }, Alignment.Center) { TickBox(item.id in done) }
                     }
-                    HorizontalDivider(color = SoftLine)
                 }
             }
         }
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill("+ جلسه", Modifier.weight(1f), enabled = plan != null) {
-                editing = PlanItem(System.currentTimeMillis(), "", "", "")
-            }
+            Pill("خروجی PDF", Modifier.weight(1f), enabled = plan != null) { plan?.let { sharePlanPdf(context, it) } }
             Pill("بستن", Modifier.weight(1f), onClick = close)
         }
     }
 
     if (choosing) {
-        var name by remember { mutableStateOf("") }
-        fun create(items: List<PlanItem>) {
-            val p = Plan(System.currentTimeMillis(), name.trim(), items)
+        var subject by remember { mutableStateOf("") }
+        var grade by remember { mutableStateOf("") }
+        var field by remember { mutableStateOf("") }
+        var perWeek by remember { mutableStateOf(2) }
+        val name = listOf(subject, grade, field).map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" ")
+        fun create(items: List<PlanItem>, sessions: Int) {
+            val p = Plan(System.currentTimeMillis(), name, items, sessions)
             savePlans(context, loadPlans(context) + p)
             use(p.id); changes++; choosing = false
         }
@@ -149,11 +205,19 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
                     plans.forEach { p ->
                         TextButton({ use(p.id); changes++; choosing = false }) { T(if (p.id == plan?.id) "✓ ${p.name}" else p.name) }
                     }
-                    OutlinedTextField(name, { name = it }, label = { T("نام طرح جدید") }, singleLine = true)
-                    TextButton({ create(emptyList()) }, enabled = name.isNotBlank()) { T("ساخت طرح خالی", size = 13) }
+                    OutlinedTextField(subject, { subject = it }, label = { T("درس") }, singleLine = true)
+                    OutlinedTextField(grade, { grade = it }, label = { T("پایه") }, singleLine = true)
+                    OutlinedTextField(field, { field = it }, label = { T("رشته") }, singleLine = true)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        T("جلسه در هفته:", size = 13)
+                        (1..3).forEach { n ->
+                            TextButton({ perWeek = n }) { T(faNumber(n), color = if (n == perWeek) Ink else Color.DarkGray) }
+                        }
+                    }
+                    TextButton({ create(emptyList(), perWeek) }, enabled = subject.isNotBlank()) { T("ساخت طرح خالی", size = 13) }
                     if (plan != null) {
-                        TextButton({ create(plan.items) }, enabled = name.isNotBlank()) { T("کپی از طرح فعلی", size = 13) }
-                        TextButton({ update(plan.copy(name = name.trim())); choosing = false }, enabled = name.isNotBlank()) { T("تغییر نام طرح فعلی", size = 13) }
+                        TextButton({ create(plan.items, plan.perWeek) }, enabled = subject.isNotBlank()) { T("کپی از طرح فعلی", size = 13) }
+                        TextButton({ update(plan.copy(name = name)); choosing = false }, enabled = subject.isNotBlank()) { T("تغییر نام طرح فعلی", size = 13) }
                         TextButton({ choosing = false; deleting = true }) { T("حذف طرح فعلی", size = 13) }
                     }
                 }
@@ -169,14 +233,20 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
         var title by remember(item.id) { mutableStateOf(item.title) }
         var pages by remember(item.id) { mutableStateOf(item.pages) }
         var solved by remember(item.id) { mutableStateOf(item.solved) }
+        var exam by remember(item.id) { mutableStateOf(item.exam) }
         val exists = plan.items.any { it.id == item.id }
         AlertDialog(
             onDismissRequest = { editing = null },
             title = { T("جلسهٔ طرح درس", size = 17) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    OutlinedTextField(title, { title = it }, label = { T("مبحث") })
-                    OutlinedTextField(pages, { pages = it }, label = { T("صفحهٔ کتاب یا جزوه") })
+                    OutlinedTextField(title, { title = it }, label = { T("عنوان درس") })
+                    Row(Modifier.clickable { exam = !exam }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TickBox(exam)
+                        Spacer(Modifier.width(6.dp))
+                        T("آزمون", size = 13)
+                    }
+                    OutlinedTextField(pages, { pages = it }, label = { T("صفحات/فصل‌ها") })
                     OutlinedTextField(solved, { solved = it }, label = { T("مثال‌ها، فعالیت‌ها و تمرین‌ها") })
                     if (exists) TextButton({ update(plan.copy(items = plan.items.filter { it.id != item.id })); editing = null }) {
                         T("حذف این جلسه", size = 13)
@@ -184,8 +254,8 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
                 }
             },
             confirmButton = {
-                SaveButton(title.isNotBlank()) {
-                    val new = PlanItem(item.id, title.trim(), pages.trim(), solved.trim())
+                SaveButton(title.isNotBlank() || exam) {
+                    val new = PlanItem(item.id, title.trim().ifEmpty { "آزمون" }, pages.trim(), solved.trim(), exam)
                     update(plan.copy(items = if (exists) plan.items.map { if (it.id == item.id) new else it } else plan.items + new))
                     editing = null
                 }
