@@ -60,6 +60,17 @@ private fun sessionDays(c: Context, school: String, className: String, storeKey:
     return if (scheduled) days else emptyList()
 }
 
+// How many days before today a "yyyy/MM/dd" Jalali date is
+private fun daysBackOf(date: String): Int? {
+    val format = SimpleDateFormat("yyyy/MM/dd", ULocale("en_US@calendar=persian"))
+    val day = Calendar.getInstance()
+    for (back in 0..MAX_DAYS_BACK) {
+        if (format.format(day.time) == date) return back
+        day.add(Calendar.DAY_OF_YEAR, -1)
+    }
+    return null
+}
+
 @Composable
 fun Attendance(drafts: MutableMap<String, ClassList>, history: History, close: () -> Unit) {
     val context = LocalContext.current
@@ -72,8 +83,11 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, close: (
     }
     LaunchedEffect(school, className) { addRecent(context, Recent("attendance", school, className)) }
     val storeKey = "attendance:$school\u001F$className"
-    // Each class starts from its latest session
-    var picked by remember(storeKey) { mutableStateOf(0) }
+    // A session of another class that was tapped in the list: its class key and day
+    var jump by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    // Each class starts from its latest session, unless a session was tapped
+    var picked by remember(storeKey) { mutableStateOf(jump?.takeIf { it.first == storeKey }?.second ?: 0) }
+    LaunchedEffect(storeKey) { jump = null }
     var changes by remember { mutableStateOf(0) }
     val today = Calendar.getInstance().get(Calendar.DAY_OF_YEAR)
     val sessions = remember(storeKey, history.version, today) {
@@ -186,7 +200,17 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, close: (
             Pill(if (taught) "مباحث این جلسه ✓" else "مباحث این جلسه", Modifier.weight(1f), enabled = ready) { topicsOpen = true }
             Pill("بستن", Modifier.weight(1f), onClick = close)
         }
-        if (topicsOpen && ready) TopicsDialog(school, className, date) { topicsOpen = false; saves++ }
+        if (topicsOpen && ready) TopicsDialog(school, className, date, selection.classes, { target, targetDate ->
+            daysBackOf(targetDate)?.let { back ->
+                if (target == className) picked = back
+                else {
+                    jump = "attendance:$school\u001F$target" to back
+                    selection.chooseClass(target)
+                }
+                topicsOpen = false
+                saves++
+            }
+        }) { topicsOpen = false; saves++ }
         absent?.let { s ->
             val dates = all.keys().asSequence()
                 .filter { yearOf(it) == yearOf(date) && all.getJSONObject(it).optString(s.code) == "a" }.toList()

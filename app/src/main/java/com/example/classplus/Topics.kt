@@ -89,11 +89,13 @@ private fun Entry(label: String, value: String, change: (String) -> Unit) = Outl
 
 // Entering the topics of one session
 @Composable
-internal fun TopicsDialog(school: String, className: String, date: String, close: () -> Unit) {
+internal fun TopicsDialog(school: String, className: String, date: String, classes: List<String>,
+                          open: (String, String) -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     val logs = remember { loadLogs(context) }
     val mine = logs.filter { it.school == school && it.className == className }
-    var topics by remember { mutableStateOf(mine.find { it.date == date }?.topics ?: listOf(Topic())) }
+    val saved = mine.find { it.date == date }?.topics ?: listOf(Topic())
+    var topics by remember { mutableStateOf(saved) }
     var listOpen by remember { mutableStateOf(false) }
     val previous = mine.lastOrNull { it.date < date && it.year == yearOfDate(date) }
     // Titles used before, newest first, so the same topic keeps the same name every year
@@ -132,16 +134,21 @@ internal fun TopicsDialog(school: String, className: String, date: String, close
         dismissButton = { CancelButton(close) }
     )
 
-    if (listOpen) AllSessions(logs.filter { it.school == school }, className, yearOfDate(date)) { listOpen = false }
+    if (listOpen) AllSessions(logs.filter { it.school == school }, className, yearOfDate(date), classes, { log ->
+        // Leaving for another session must not throw away what was typed
+        if (topics != saved) saveLog(context, school, className, date, topics)
+        open(log.className, log.date)
+    }) { listOpen = false }
 }
 
 // Recorded sessions of one class in one year; other years and classes can be picked to compare
 @Composable
-private fun AllSessions(logs: List<SessionLog>, startClass: String, startYear: Int, close: () -> Unit) {
+private fun AllSessions(logs: List<SessionLog>, startClass: String, startYear: Int, classes: List<String>,
+                        open: (SessionLog) -> Unit, close: () -> Unit) {
     var year by remember { mutableStateOf(startYear) }
     var className by remember { mutableStateOf(startClass) }
     var menu by remember { mutableStateOf(false) }
-    val classes = logs.filter { it.year == year }.map { it.className }.distinct()
+    val recorded = logs.filter { it.year == year }.map { it.className }.distinct()
     val shown = logs.filter { it.year == year && it.className == className }
 
     AlertDialog(
@@ -157,7 +164,7 @@ private fun AllSessions(logs: List<SessionLog>, startClass: String, startYear: I
                 Box {
                     TextButton({ menu = true }) { T("کلاس: $className ▼", size = 13) }
                     DropdownMenu(menu, { menu = false }) {
-                        classes.forEach {
+                        recorded.forEach {
                             DropdownMenuItem(text = { T(it) }, onClick = { className = it; menu = false })
                         }
                     }
@@ -165,8 +172,13 @@ private fun AllSessions(logs: List<SessionLog>, startClass: String, startYear: I
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     if (shown.isEmpty()) T("چیزی ثبت نشده است", color = Accent)
                     shown.forEachIndexed { i, log ->
-                        T("جلسهٔ ${faNumber(i + 1)}  (${faText(log.date)})", size = 12, color = Accent)
-                        log.topics.forEach { TopicText(it) }
+                        // Sessions of a deleted class can be read but not opened
+                        val exists = log.className in classes
+                        Column(Modifier.fillMaxWidth().clickable(enabled = exists) { open(log) }) {
+                            T("جلسهٔ ${faNumber(i + 1)}  (${faText(log.date)})" + if (exists) " ◂" else "",
+                                size = 12, color = Accent)
+                            log.topics.forEach { TopicText(it) }
+                        }
                         HorizontalDivider(Modifier.padding(vertical = 6.dp))
                     }
                 }

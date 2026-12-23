@@ -363,6 +363,32 @@ private fun Timetable(year: Int, school: String, classes: List<String>, history:
         changes++
     }
 
+    // Removes the last period of a day together with its lesson; undo brings both back
+    fun removePeriod(day: Int) {
+        val old = periodCount(week, day)
+        val c = "c${day}_${old - 1}"
+        val s = "s${day}_${old - 1}"
+        val className = week.optString(c)
+        val own = week.optString(s)
+        fun apply(k: String, classes: List<String>, restore: Boolean): Boolean {
+            val w = loadWeek(context, k)
+            if (periodCount(w, day) != if (restore) old - 1 else old) return false
+            w.put("n$day", if (restore) old else old - 1)
+            w.remove(c)
+            w.remove(s)
+            // A class deleted in the meantime is not brought back
+            if (restore && className in classes) {
+                w.put(c, className)
+                if (own.isNotEmpty()) w.put(s, own)
+            }
+            saveWeek(context, k, w)
+            return true
+        }
+        if (!apply(key, classes, false)) return
+        history.add { sel, forward -> apply(weekKey(year, sel.school), sel.classes, !forward) }
+        changes++
+    }
+
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
         Row(Modifier.height(40.dp)) {
             Cell(1.3f) { T("روز", size = 12, color = Accent) }
@@ -415,6 +441,20 @@ private fun Timetable(year: Int, school: String, classes: List<String>, history:
                         }
                     }
                     if (chosen.isNotEmpty()) Field("درس این زنگ (اختیاری)", own) { own = it }
+                    // Only an added period can go, and only from the end of its day
+                    if (i >= DEFAULT_PERIODS && i == periodCount(week, day) - 1) {
+                        var confirming by remember(day, i) { mutableStateOf(false) }
+                        TextButton({
+                            if (week.optString("c${day}_$i").isNotEmpty() && !confirming) confirming = true
+                            else {
+                                removePeriod(day)
+                                picking = null
+                            }
+                        }) {
+                            T(if (confirming) "درس این زنگ هم پاک می‌شود؛ دوباره بزنید" else "حذف این زنگ",
+                                size = 13, color = Accent)
+                        }
+                    }
                 }
             },
             confirmButton = {
