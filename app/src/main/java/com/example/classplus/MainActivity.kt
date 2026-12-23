@@ -1,5 +1,6 @@
 package com.example.classplus
 
+import android.content.Context
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -45,12 +46,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
-private val Vazir = FontFamily(Font(R.font.vazirmatn_text))
+internal val Vazir = FontFamily(Font(R.font.vazirmatn_text))
 private val Numbers = FontFamily(Font(R.font.vazirmatn_numeric))
-private val ButtonFill = Color(0xFF313131)
-private val Ink = Color(0xFFF5F5F5)
-private val Accent = Color(0xFF9E9E9E)   // pale grey, no pink
-private val SoftLine = Color(0x24FFFFFF)
+internal val ButtonFill = Color(0xFF313131)
+internal val Ink = Color(0xFFF5F5F5)
+internal val Accent = Color(0xFF9E9E9E)   // pale grey, no pink
+internal val SoftLine = Color(0x24FFFFFF)
 
 // Letters are Vazir Regular; every run of digits gets the bold number font
 private fun styled(s: String) = buildAnnotatedString {
@@ -61,7 +62,7 @@ private fun styled(s: String) = buildAnnotatedString {
 }
 
 @Composable
-private fun Pill(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) =
+internal fun Pill(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) =
     Button(onClick, modifier.height(48.dp), enabled = enabled,
         colors = ButtonDefaults.buttonColors(containerColor = ButtonFill, contentColor = Ink)) { T(text) }
 
@@ -82,7 +83,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun T(text: String, modifier: Modifier = Modifier, size: Int = 15, color: Color = Color.Unspecified) =
+internal fun T(text: String, modifier: Modifier = Modifier, size: Int = 15, color: Color = Color.Unspecified) =
     Text(styled(text), modifier, color = color, fontSize = size.sp, fontFamily = Vazir)
 
 // Two lines: long on top, shorter below, both ending at the right (not mirrored in RTL)
@@ -93,18 +94,43 @@ private fun MenuIcon() = Canvas(Modifier.size(width = 22.dp, height = 12.dp)) {
     drawLine(Ink, Offset(size.width * 0.375f, size.height - w / 2), Offset(size.width - w / 2, size.height - w / 2), w, StrokeCap.Round)
 }
 
+// Class list: three rows, each with a dot on the right (the reading start in RTL)
+@Composable
+private fun ListIcon() = Canvas(Modifier.size(22.dp)) {
+    val w = 2.dp.toPx()
+    listOf(0.22f, 0.5f, 0.78f).forEach {
+        val y = size.height * it
+        drawCircle(Ink, w * 0.8f, Offset(size.width - w, y))
+        drawLine(Ink, Offset(w / 2, y), Offset(size.width * 0.68f, y), w, StrokeCap.Round)
+    }
+}
+
+// Gradebook: an open book
+@Composable
+private fun GradeIcon() = Canvas(Modifier.size(22.dp)) {
+    val w = 2.dp.toPx()
+    fun line(x1: Float, y1: Float, x2: Float, y2: Float) = drawLine(Ink,
+        Offset(size.width * x1, size.height * y1), Offset(size.width * x2, size.height * y2), w, StrokeCap.Round)
+    listOf(0.1f, 0.9f).forEach { x ->
+        line(x, 0.15f, x, 0.75f)
+        line(x, 0.15f, 0.5f, 0.3f)
+        line(x, 0.75f, 0.5f, 0.9f)
+    }
+    line(0.5f, 0.3f, 0.5f, 0.9f)
+}
+
 @Composable
 fun App() {
     val context = LocalContext.current
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-    var open by remember { mutableStateOf(false) }
+    var page by remember { mutableStateOf("") }
     // Unsaved edits of each class stay here while the app is running
     val drafts = remember { mutableMapOf<String, ClassList>() }
 
-    if (open) {
-        BackHandler { open = false }
-        Roster(drafts) { open = false }
+    if (page.isNotEmpty()) {
+        BackHandler { page = "" }
+        if (page == "roster") Roster(drafts) { page = "" } else Gradebook { page = "" }
         return
     }
     BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
@@ -114,9 +140,13 @@ fun App() {
             T("‎Class+‎", Modifier.padding(20.dp), 22, Accent)
             HorizontalDivider()
             NavigationDrawerItem(
-                label = { T("لیست کلاسی") }, selected = false,
+                icon = { ListIcon() }, label = { T("لیست کلاسی") }, selected = false,
                 // The drawer stays open underneath, so closing the page returns to the menu
-                onClick = { open = true }
+                onClick = { page = "roster" }
+            )
+            NavigationDrawerItem(
+                icon = { GradeIcon() }, label = { T("دفتر نمره") }, selected = false,
+                onClick = { page = "grades" }
             )
         }
     }) {
@@ -131,6 +161,28 @@ fun App() {
     }
 }
 
+// The chosen school and class, saved between runs
+class Selection(private val context: Context) {
+    var schools by mutableStateOf(loadNames(context, "schools"))
+    var school by mutableStateOf(loadSelected(context, "school"))
+    var classes by mutableStateOf(openSchool(context, school))
+    var className by mutableStateOf(loadSelected(context, "className:$school"))
+
+    fun chooseSchool(item: String) {
+        if (item !in schools) schools = schools + item
+        school = item
+        saveNames(context, "schools", schools, "school", item)
+        classes = openSchool(context, item)
+        className = loadSelected(context, "className:$item")
+    }
+
+    fun chooseClass(item: String) {
+        if (item !in classes) classes = classes + item
+        className = item
+        saveNames(context, "classes:$school", classes, "className:$school", item)
+    }
+}
+
 class ClassList(val key: String, saved: List<Student>) {
     val rows = mutableStateListOf<Student>().apply { addAll(saved.ifEmpty { listOf(Student()) }) }
     var locked by mutableStateOf(saved.isNotEmpty())
@@ -142,23 +194,9 @@ fun Roster(drafts: MutableMap<String, ClassList>, close: () -> Unit) {
     var tab by remember { mutableStateOf(0) }
     fun toast(m: String) = Toast.makeText(context, m, Toast.LENGTH_LONG).show()
 
-    var schools by remember { mutableStateOf(loadNames(context, "schools")) }
-    var school by remember { mutableStateOf(loadSelected(context, "school")) }
-    var classes by remember { mutableStateOf(openSchool(context, school)) }
-    var className by remember { mutableStateOf(loadSelected(context, "className:$school")) }
-
-    fun chooseSchool(item: String) {
-        if (item !in schools) schools = schools + item
-        school = item
-        saveNames(context, "schools", schools, "school", item)
-        classes = openSchool(context, item)
-        className = loadSelected(context, "className:$item")
-    }
-    fun chooseClass(item: String) {
-        if (item !in classes) classes = classes + item
-        className = item
-        saveNames(context, "classes:$school", classes, "className:$school", item)
-    }
+    val selection = remember { Selection(context) }
+    val school = selection.school
+    val className = selection.className
 
     val current = remember(school, className) {
         if (school.isEmpty() || className.isEmpty()) null
@@ -189,10 +227,10 @@ fun Roster(drafts: MutableMap<String, ClassList>, close: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             T("لیست کلاسی", Modifier.weight(1f).padding(16.dp), 19)
         }
-        PickerBox(schools, school, "نام دبیرستان", "افزودن دبیرستان...") { chooseSchool(it) }
+        PickerBox(selection.schools, school, "نام دبیرستان", "افزودن دبیرستان...") { selection.chooseSchool(it) }
         // A class belongs to a school, so this box appears once a school is chosen
         if (school.isNotEmpty()) key(school) {
-            PickerBox(classes, className, "نام کلاس", "افزودن کلاس...") { chooseClass(it) }
+            PickerBox(selection.classes, className, "نام کلاس", "افزودن کلاس...") { selection.chooseClass(it) }
         }
         TabRow(
             tab,
@@ -269,7 +307,7 @@ fun Roster(drafts: MutableMap<String, ClassList>, close: () -> Unit) {
 
 // Expandable box for choosing or adding a name (high school, class)
 @Composable
-private fun PickerBox(names: List<String>, selected: String, title: String, addLabel: String, onChoose: (String) -> Unit) {
+internal fun PickerBox(names: List<String>, selected: String, title: String, addLabel: String, onChoose: (String) -> Unit) {
     val focus = LocalFocusManager.current
     var expanded by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
@@ -330,7 +368,7 @@ private fun PickerBox(names: List<String>, selected: String, title: String, addL
 }
 
 @Composable
-private fun RowScope.Cell(weight: Float, content: @Composable () -> Unit) =
+internal fun RowScope.Cell(weight: Float, content: @Composable () -> Unit) =
     Box(Modifier.weight(weight).fillMaxHeight().border(0.5.dp, SoftLine).padding(2.dp), Alignment.Center) { content() }
 
 @Composable
