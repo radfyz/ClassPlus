@@ -5,13 +5,16 @@ import android.icu.util.ULocale
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONArray
@@ -24,6 +27,8 @@ private const val DEFAULT_PERIODS = 4
 private const val MAX_PERIODS = 8
 private const val EARLY_MINUTES = 15
 private const val SEP = "\u001F"
+private const val SCHOOL_FIRST = "allSchoolsSchoolFirst"
+private const val SCHOOL_ONLY = "allSchoolsSchoolOnly"
 
 // The school year is named by the Persian year it starts in; from Shahrivar on it is the new one
 private fun subjectKey(year: Int, school: String, className: String) = "subject:$year$SEP$school$SEP$className"
@@ -198,6 +203,10 @@ fun Schedule(drafts: MutableMap<String, ClassList>, history: History, close: () 
     var subjects by remember { mutableStateOf(0) }
     var bellsOpen by remember { mutableStateOf(false) }
     var allSchools by remember { mutableStateOf(false) }
+    // How the all-schools table writes a lesson; remembered for the next visit
+    var schoolFirst by remember { mutableStateOf(prefs(context).getString(SCHOOL_FIRST, "") == "1") }
+    var schoolOnly by remember { mutableStateOf(prefs(context).getString(SCHOOL_ONLY, "") == "1") }
+    fun keep(key: String, on: Boolean) = prefs(context).edit().putString(key, if (on) "1" else "").apply()
     LaunchedEffect(selection.school) { addRecent(context, Recent("schedule", selection.school)) }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         if (allSchools) T("برنامهٔ هفتگی · همهٔ مدارس", Modifier.padding(16.dp), 19)
@@ -208,7 +217,8 @@ fun Schedule(drafts: MutableMap<String, ClassList>, history: History, close: () 
             TextButton({ year++ }) { T("◀", color = Accent) }
             val ready = if (allSchools) selection.schools.isNotEmpty() else selection.school.isNotEmpty()
             if (ready) ThemedShareButton { dark ->
-                shareWeek(context, year, if (allSchools) selection.schools else listOf(selection.school), allSchools, dark)
+                shareWeek(context, year, if (allSchools) selection.schools else listOf(selection.school), allSchools, dark,
+                    schoolFirst, schoolOnly)
             }
         }
         val school = selection.school
@@ -217,10 +227,14 @@ fun Schedule(drafts: MutableMap<String, ClassList>, history: History, close: () 
             SubjectButton(year, school, className) { subjects++ }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (allSchools) AllSchoolsTimetable(year, selection.schools)
+            if (allSchools) AllSchoolsTimetable(year, selection.schools, schoolFirst, schoolOnly)
             else if (school.isEmpty()) Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
                 T("ابتدا مدرسه را انتخاب کنید", color = Accent)
             } else key(year, school, subjects) { Timetable(year, school, selection.classes, history) }
+        }
+        if (allSchools) {
+            Option("نام مدرسه بزرگ و نام کلاس کوچک", schoolFirst) { schoolFirst = it; keep(SCHOOL_FIRST, it) }
+            Option("فقط نام مدرسه (بدون نام کلاس)", schoolOnly) { schoolOnly = it; keep(SCHOOL_ONLY, it) }
         }
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // Three buttons share the width, so less side padding keeps each label whole
@@ -234,11 +248,34 @@ fun Schedule(drafts: MutableMap<String, ClassList>, history: History, close: () 
     }
 }
 
+@Composable
+private fun Option(label: String, checked: Boolean, change: (Boolean) -> Unit) = Row(
+    Modifier.fillMaxWidth().height(48.dp).toggleable(checked, role = Role.Checkbox, onValueChange = change)
+        .padding(horizontal = 16.dp),
+    verticalAlignment = Alignment.CenterVertically
+) {
+    TickBox(checked)
+    Spacer(Modifier.width(10.dp))
+    T(label, size = 13)
+}
+
+// The lines of one lesson in the all-schools table, top to bottom; true marks a small line
+private fun allSchoolsLines(className: String, subject: String, school: String,
+                            schoolFirst: Boolean, schoolOnly: Boolean): List<Pair<String, Boolean>> {
+    val lesson = if (subject.isEmpty()) null else subject to true
+    return when {
+        schoolOnly -> listOfNotNull(school to false, lesson)
+        schoolFirst -> listOfNotNull(school to false, lesson, className to true)
+        else -> listOfNotNull(className to false, lesson, school to true)
+    }
+}
+
 // School names are saved with their type in front; the shared picture shows the name alone
 private fun shortSchool(school: String) = school.removePrefix("دبیرستان ").removePrefix("هنرستان ")
 
 // One school's timetable, or every school's in one table, as a picture
-private fun shareWeek(context: Context, year: Int, schools: List<String>, all: Boolean, dark: Boolean) {
+private fun shareWeek(context: Context, year: Int, schools: List<String>, all: Boolean, dark: Boolean,
+                      schoolFirst: Boolean, schoolOnly: Boolean) {
     val weeks = schools.map { it to loadWeek(context, weekKey(year, it)) }
     val columns = weeks.maxOfOrNull { (_, week) -> Days.indices.maxOf { periodCount(week, it) } } ?: DEFAULT_PERIODS
     val cells = Days.indices.map { day ->
@@ -247,10 +284,11 @@ private fun shareWeek(context: Context, year: Int, schools: List<String>, all: B
                 val className = if (i < periodCount(week, day)) week.optString("c${day}_$i") else ""
                 if (className.isEmpty()) emptyList() else {
                     val subject = week.optString("s${day}_$i").ifEmpty { loadSubject(context, year, school, className) }
-                    listOfNotNull(
+                    if (all) allSchoolsLines(className, subject, shortSchool(school), schoolFirst, schoolOnly)
+                        .map { (text, small) -> CellLine(text, small) }
+                    else listOfNotNull(
                         CellLine(className, false),
-                        if (subject.isEmpty()) null else CellLine(subject, true),
-                        if (all) CellLine(shortSchool(school), true) else null)
+                        if (subject.isEmpty()) null else CellLine(subject, true))
                 }
             }
         }
@@ -263,7 +301,7 @@ private fun shareWeek(context: Context, year: Int, schools: List<String>, all: B
 
 // The same table holding every school's lessons, for viewing only
 @Composable
-private fun AllSchoolsTimetable(year: Int, schools: List<String>) {
+private fun AllSchoolsTimetable(year: Int, schools: List<String>, schoolFirst: Boolean, schoolOnly: Boolean) {
     val context = LocalContext.current
     val weeks = remember(year, schools) { schools.map { it to loadWeek(context, weekKey(year, it)) } }
     val columns = weeks.maxOfOrNull { (_, week) -> Days.indices.maxOf { periodCount(week, it) } } ?: DEFAULT_PERIODS
@@ -278,15 +316,18 @@ private fun AllSchoolsTimetable(year: Int, schools: List<String>) {
             Row(Modifier.height(IntrinsicSize.Min).heightIn(min = 58.dp)) {
                 Cell(1.3f) { T(name, size = 12) }
                 for (i in 0 until columns) Cell(1f) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        weeks.forEach { (school, week) ->
-                            val className = if (i < periodCount(week, day)) week.optString("c${day}_$i") else ""
-                            if (className.isNotEmpty()) {
-                                val subject = week.optString("s${day}_$i")
-                                    .ifEmpty { loadSubject(context, year, school, className) }
-                                T(className, size = 11)
-                                if (subject.isNotEmpty()) T(subject, size = 9, color = Accent)
-                                T(school, size = 9, color = Accent)
+                    // Long school names wrap, so every line is centred
+                    ProvideTextStyle(TextStyle(textAlign = TextAlign.Center)) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            weeks.forEach { (school, week) ->
+                                val className = if (i < periodCount(week, day)) week.optString("c${day}_$i") else ""
+                                if (className.isNotEmpty()) {
+                                    val subject = week.optString("s${day}_$i")
+                                        .ifEmpty { loadSubject(context, year, school, className) }
+                                    allSchoolsLines(className, subject, school, schoolFirst, schoolOnly).forEach { (text, small) ->
+                                        if (small) T(text, size = 9, color = Accent) else T(text, size = 11)
+                                    }
+                                }
                             }
                         }
                     }
