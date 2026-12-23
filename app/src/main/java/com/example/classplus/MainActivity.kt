@@ -252,6 +252,7 @@ class Selection(private val context: Context, private val drafts: MutableMap<Str
         // A renamed school moves its timetables as a whole
         if (toSchool == fromSchool) renameInWeeks(context, fromSchool, from, to)
         else if (toSchool == null) renameInWeeks(context, fromSchool, from, null)
+        if (toSchool != null) moveLogs(context, fromSchool, from, toSchool, to)
         val draft = drafts.remove(old)
         if (draft != null && new != null) drafts[new] = draft.also { it.key = new }
     }
@@ -269,6 +270,8 @@ class Selection(private val context: Context, private val drafts: MutableMap<Str
         if (new in schools) return false
         loadNames(context, "classes:$old").forEach { moveClass(old, it, new, it) }
         moveSchoolSchedules(context, old, new)
+        // Including the records of classes deleted earlier
+        moveLogs(context, old, null, new, null)
         move("classes:$old", "classes:$new")
         move("className:$old", "className:$new")
         schools = schools.map { if (it == old) new else it }

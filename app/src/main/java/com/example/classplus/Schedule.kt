@@ -154,6 +154,14 @@ fun moveSchoolSchedules(c: Context, from: String, to: String?) {
     editor.apply()
 }
 
+// Weekdays (Saturday = 0) on which the class has a lesson in that year's timetable
+fun classWeekdays(c: Context, year: Int, school: String, className: String): Set<Int> {
+    val week = loadWeek(c, weekKey(year, school))
+    return Days.indices.filter { day ->
+        (0 until periodCount(week, day)).any { week.optString("c${day}_$it") == className }
+    }.toSet()
+}
+
 data class Lesson(val school: String, val className: String, val id: String)
 
 // The lesson going on now, or else the one starting within a few minutes

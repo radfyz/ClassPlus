@@ -160,3 +160,10 @@ fun importXlsx(c: Context, uri: Uri): List<Student> {
         Student(cleanCode(it[code] ?: ""), norm(it[first] ?: ""), norm(it[last] ?: ""))
     }.filterNot { it.isBlank }
 }
+
+// Ignores Arabic forms of ی and ک, spaces and half-spaces
+fun normalizeName(s: String) = s.replace('ي', 'ی').replace('ك', 'ک').replace("\u200C", "").replace(" ", "")
+
+// q must already be normalized
+fun nameMatches(s: Student, q: String) =
+    q in normalizeName(s.first + s.last) || q in normalizeName(s.last + s.first)

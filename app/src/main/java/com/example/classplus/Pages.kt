@@ -7,7 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -35,6 +36,30 @@ internal fun PageHeader(title: String, selection: Selection, history: History, e
     }
 }
 
+private const val MAX_DAYS_BACK = 5 * 366
+
+// The days the arrows stop at, as days before today (newest first): the class's timetable days,
+// plus any day that already has a record. Empty if the timetable never has this class.
+private fun sessionDays(c: Context, school: String, className: String, storeKey: String): List<Int> {
+    val records = loadAttendance(c, storeKey)
+    val weekdays = mutableMapOf<Int, Set<Int>>()
+    val taught = loadLogs(c).filter { it.school == school && it.className == className }.map { it.date }.toSet()
+    val format = SimpleDateFormat("yyyy/MM/dd", ULocale("en_US@calendar=persian"))
+    val day = Calendar.getInstance()
+    val days = mutableListOf<Int>()
+    var scheduled = false
+    for (back in 0..MAX_DAYS_BACK) {
+        val date = format.format(day.time)
+        val year = schoolYear(date.substring(0, 4).toInt(), date.substring(5, 7).toInt())
+        val inTimetable = day.get(Calendar.DAY_OF_WEEK) % 7 in
+            weekdays.getOrPut(year) { classWeekdays(c, year, school, className) }
+        if (inTimetable) scheduled = true
+        if (inTimetable || date in taught || (records.optJSONObject(date)?.length() ?: 0) > 0) days.add(back)
+        day.add(Calendar.DAY_OF_YEAR, -1)
+    }
+    return if (scheduled) days else emptyList()
+}
+
 @Composable
 fun Attendance(drafts: MutableMap<String, ClassList>, history: History, close: () -> Unit) {
     val context = LocalContext.current
@@ -46,14 +71,38 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, close: (
         if (ready) openClass(context, studentsKey(school, className)) else emptyList()
     }
     val storeKey = "attendance:$school\u001F$className"
-    var daysBack by remember { mutableStateOf(0) }
+    // Each class starts from its latest session
+    var picked by remember(storeKey) { mutableStateOf(0) }
     var changes by remember { mutableStateOf(0) }
+    val today = Calendar.getInstance().get(Calendar.DAY_OF_YEAR)
+    val sessions = remember(storeKey, history.version, today) {
+        if (ready) sessionDays(context, school, className, storeKey) else emptyList()
+    }
+    // With no timetable for this class, every day is shown
+    val days = sessions.ifEmpty { (0..MAX_DAYS_BACK).toList() }
+    val daysBack = days.firstOrNull { it >= picked } ?: days.last()
+    val older = days.firstOrNull { it > daysBack }
+    val newer = days.lastOrNull { it < daysBack }
     val time = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -daysBack) }.time
     // Latin digits keep the stored date independent of the display
     val date = SimpleDateFormat("yyyy/MM/dd", ULocale("en_US@calendar=persian")).format(time)
     val shownDate = SimpleDateFormat("EEEE d MMMM yyyy", ULocale("fa_IR@calendar=persian")).format(time)
     val all = remember(storeKey, changes, history.version) { loadAttendance(context, storeKey) }
     val day = all.optJSONObject(date) ?: JSONObject()
+
+    var query by remember(storeKey) { mutableStateOf("") }
+    // Each student keeps the row number of the full list
+    val q = normalizeName(query)
+    val found = students.withIndex().filter { nameMatches(it.value, q) }
+    val listState = rememberLazyListState()
+    LaunchedEffect(q) { listState.scrollToItem(0) }
+
+    var topicsOpen by remember { mutableStateOf(false) }
+    var absent by remember { mutableStateOf<Student?>(null) }
+    var saves by remember { mutableStateOf(0) }
+    val taught = remember(storeKey, date, saves, history.version) {
+        loadLogs(context).any { it.school == school && it.className == className && it.date == date }
+    }
 
     fun mark(code: String, status: String) {
         if (status.isEmpty()) day.remove(code) else day.put(code, status)
@@ -67,18 +116,29 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, close: (
 
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         PageHeader("حضور و غیاب", selection, history)
+        if (ready) {
+            Spacer(Modifier.height(8.dp))
+            SearchBox(query, { query = it }, "جستجوی نام یا نام خانوادگی")
+        }
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             // In RTL the first button is on the right: previous day
-            TextButton({ daysBack++ }) { T("▶", color = Accent) }
+            TextButton({ older?.let { picked = it } }, enabled = older != null) {
+                T("▶", color = if (older != null) Accent else Color.DarkGray)
+            }
             Box(Modifier.weight(1f), Alignment.Center) { T(shownDate) }
-            TextButton({ daysBack-- }, enabled = daysBack > 0) { T("◀", color = if (daysBack > 0) Accent else Color.DarkGray) }
+            TextButton({ newer?.let { picked = it } }, enabled = newer != null) {
+                T("◀", color = if (newer != null) Accent else Color.DarkGray)
+            }
+        }
+        if (ready && sessions.isEmpty()) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Alignment.Center) {
+            T("این کلاس در برنامهٔ هفتگی نیست؛ همهٔ روزها نمایش داده می‌شوند", size = 11, color = Accent)
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (!ready || students.isEmpty()) Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
                 T(if (ready) "ابتدا در «لیست کلاسی» دانش‌آموزان این کلاس را ثبت کنید"
                   else "ابتدا مدرسه و کلاس را انتخاب کنید", color = Accent)
-            } else LazyColumn(Modifier.padding(horizontal = 8.dp)) {
-                itemsIndexed(students, key = { _, s -> s.code }) { i, s ->
+            } else LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), state = listState) {
+                items(found, key = { it.value.code }) { (i, s) ->
                     val status = day.optString(s.code)
                     Row(Modifier.height(58.dp)) {
                         Cell(0.5f) { T(faNumber(i + 1)) }
@@ -86,7 +146,7 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, close: (
                             Column {
                                 T("${s.first} ${s.last}", size = 13)
                                 val absences = total(s.code, "a")
-                                if (absences > 0) T("غیبت: ${faNumber(absences)}", size = 11, color = Accent)
+                                if (absences > 0) T("غیبت: ${faNumber(absences)} ◂", Modifier.clickable { absent = s }, 11, Accent)
                             }
                         }
                         listOf("" to "حاضر", "a" to "غایب", "l" to "تأخیر").forEach { (value, label) ->
@@ -102,6 +162,15 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, close: (
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(12.dp)) { Pill("بستن", Modifier.weight(1f), onClick = close) }
+        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill(if (taught) "مباحث این جلسه ✓" else "مباحث این جلسه", Modifier.weight(1f), enabled = ready) { topicsOpen = true }
+            Pill("بستن", Modifier.weight(1f), onClick = close)
+        }
+        if (topicsOpen && ready) TopicsDialog(school, className, date) { topicsOpen = false; saves++ }
+        absent?.let { s ->
+            val dates = all.keys().asSequence()
+                .filter { yearOf(it) == yearOf(date) && all.getJSONObject(it).optString(s.code) == "a" }.toList()
+            AbsenceDialog("${s.first} ${s.last}", school, className, dates) { absent = null }
+        }
     }
 }

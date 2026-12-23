@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONArray
 import org.json.JSONObject
+import androidx.compose.foundation.shape.CircleShape
 import java.text.Collator
 import java.util.Date
 import java.util.Locale
@@ -107,7 +108,8 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, close: ()
     val exam = editing
     val shown = student
     if (exam != null) {
-        ScoreSheet(heading, sort, { sort = it }, showCode, { showCode = it }, exam, students, exams.any { it.id == exam.id },
+        // A fresh sheet for each exam, so nothing typed or searched carries over
+        key(exam.id) { ScoreSheet(exams, { editing = it }, heading, sort, { sort = it }, showCode, { showCode = it }, exam, students, exams.any { it.id == exam.id },
             save = { saved ->
                 exams = if (exams.any { it.id == saved.id }) exams.map { if (it.id == saved.id) saved else it }
                         else exams + saved
@@ -120,7 +122,7 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, close: ()
                 saveExams(context, examsKey, exams)
                 editing = null
             },
-            close = { editing = null })
+            close = { editing = null }) }
         return
     }
     if (creating) {
@@ -195,7 +197,13 @@ private fun NewExam(cancel: () -> Unit, create: (Exam) -> Unit) {
         T("آزمون جدید", size = 19)
         OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { T("عنوان آزمون") }, singleLine = true)
         OutlinedTextField(subject, { subject = it }, Modifier.fillMaxWidth(), label = { T("نام درس (اختیاری)") }, singleLine = true)
-        OutlinedTextField(date, { date = it }, Modifier.fillMaxWidth(), label = { T("تاریخ") }, singleLine = true)
+        // The field only shows the date; a tap anywhere on it opens the calendar
+        var picking by remember { mutableStateOf(false) }
+        Box {
+            OutlinedTextField(date, {}, Modifier.fillMaxWidth(), readOnly = true, label = { T("تاریخ") }, singleLine = true)
+            Box(Modifier.matchParentSize().clickable { picking = true })
+        }
+        if (picking) JalaliDatePicker(date, { picking = false }) { date = it; picking = false }
         OutlinedTextField(show(max), { max = cleanScore(it) }, Modifier.fillMaxWidth(), label = { T("سقف نمره") },
             singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
         Spacer(Modifier.weight(1f))
@@ -209,7 +217,7 @@ private fun NewExam(cancel: () -> Unit, create: (Exam) -> Unit) {
 }
 
 @Composable
-private fun ScoreSheet(heading: String, chosenSort: Sort, setSort: (Sort) -> Unit,
+private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String, chosenSort: Sort, setSort: (Sort) -> Unit,
                        codeChecked: Boolean, setShowCode: (Boolean) -> Unit, exam: Exam, students: List<Student>, exists: Boolean,
                        save: (Exam) -> Unit, delete: () -> Unit, close: () -> Unit) {
     val context = LocalContext.current
@@ -220,6 +228,16 @@ private fun ScoreSheet(heading: String, chosenSort: Sort, setSort: (Sort) -> Uni
     fun wrong(v: String) = v.isNotEmpty() && v != ABSENT && (v.toDoubleOrNull()?.let { it > exam.max } ?: true)
     fun leave() { if (!exists || filled() != exam.scores) ask = "leave" else close() }
     BackHandler { leave() }
+    var target by remember { mutableStateOf<Exam?>(null) }
+    var examMenu by remember { mutableStateOf(false) }
+    fun go(other: Exam) {
+        if (other.id == exam.id) return
+        if (!exists || filled() != exam.scores) { target = other; ask = "switch" } else open(other)
+    }
+    // Exams are kept oldest first; a new, unsaved one comes after all of them
+    val index = exams.indexOfFirst { it.id == exam.id }.let { if (it < 0) exams.size else it }
+    val previous = exams.getOrNull(index - 1)
+    val next = exams.getOrNull(index + 1)
     // National codes are offered only for an exam that has been saved
     val showCode = exists && codeChecked
     val sort = if (chosenSort == Sort.CODE && !showCode) Sort.FAMILY else chosenSort
@@ -249,15 +267,14 @@ private fun ScoreSheet(heading: String, chosenSort: Sort, setSort: (Sort) -> Uni
     // Matches are worked out when the search text changes, so a row stays while its score is edited
     var query by remember { mutableStateOf("") }
     val found = remember(query, list) {
-        fun norm(s: String) = s.replace('ي', 'ی').replace('ك', 'ک').replace("\u200C", "").replace(" ", "")
-        val q = norm(query)
+        val q = normalizeName(query)
         val number = latinDigits(q).replace('٫', '.').replace('/', '.').toDoubleOrNull()
         // Each student keeps the row number of the full list
         list.withIndex().filter { (_, s) ->
             when {
                 q.isEmpty() -> true
                 number != null -> scores[s.code]?.toDoubleOrNull() == number
-                else -> q in norm(s.first + s.last) || q in norm(s.last + s.first)
+                else -> nameMatches(s, q)
             }
         }
     }
@@ -267,7 +284,23 @@ private fun ScoreSheet(heading: String, chosenSort: Sort, setSort: (Sort) -> Uni
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         T(heading, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp), 15, Accent)
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            T("${exam.title} (از ${format(exam.max)})", Modifier.weight(1f).padding(vertical = 16.dp), 17)
+            Box(Modifier.weight(1f)) {
+                T("${exam.title} (از ${format(exam.max)}) ▼",
+                    Modifier.fillMaxWidth().clickable { examMenu = true }.padding(vertical = 16.dp), 17)
+                DropdownMenu(examMenu, { examMenu = false }) {
+                    exams.reversed().forEach { e ->
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    T(listOf(e.title, e.subject).filter { it.isNotEmpty() }.joinToString(" - "),
+                                        color = if (e.id == exam.id) Accent else Color.Unspecified)
+                                    T(e.date, size = 11, color = Accent)
+                                }
+                            },
+                            onClick = { examMenu = false; go(e) })
+                    }
+                }
+            }
             if (exists) TrashButton { ask = "delete" }
         }
         SearchBox(query) { query = it }
@@ -318,29 +351,43 @@ private fun ScoreSheet(heading: String, chosenSort: Sort, setSort: (Sort) -> Uni
             }
         }
         Row(Modifier.fillMaxWidth().padding(12.dp), Arrangement.spacedBy(10.dp)) {
+            // In RTL the first button is on the right: previous exam
+            RoundButton("▶", previous != null) { previous?.let { go(it) } }
             Pill("بستن", Modifier.weight(1f)) { leave() }
             Pill("ثبت", Modifier.weight(1f)) {
                 if (scores.values.any { wrong(it) })
                     Toast.makeText(context, "نمره‌های قرمز بیشتر از سقف یا نادرست هستند", Toast.LENGTH_LONG).show()
                 else save(exam.copy(scores = filled()))
             }
+            RoundButton("◀", next != null) { next?.let { go(it) } }
         }
     }
     ask?.let { what ->
         AlertDialog(
             onDismissRequest = { ask = null },
-            text = { T(if (what == "delete") "این آزمون و نمره‌هایش حذف شود؟" else "نمره‌ها ثبت نشده‌اند. خارج می‌شوید؟") },
-            confirmButton = { TextButton({ ask = null; if (what == "delete") delete() else close() }) { T("بله") } },
+            text = { T(if (what == "delete") "این آزمون و نمره‌هایش حذف شود؟" else if (what == "switch") "نمره‌ها ثبت نشده‌اند. بدون ثبت به آزمون دیگر می‌روید؟"
+                else "نمره‌ها ثبت نشده‌اند. خارج می‌شوید؟") },
+            confirmButton = { TextButton({ ask = null; when (what) {
+                "delete" -> delete()
+                "switch" -> target?.let(open)
+                else -> close()
+            } }) { T("بله") } },
             dismissButton = { TextButton({ ask = null }) { T("خیر") } }
         )
     }
 }
 
+@Composable
+private fun RoundButton(arrow: String, enabled: Boolean, onClick: () -> Unit) =
+    Button(onClick, Modifier.size(48.dp), enabled = enabled, shape = CircleShape, contentPadding = PaddingValues(0.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = ButtonFill, contentColor = Ink)) { T(arrow) }
+
 // Rounded, thin-bordered search field with a magnifier at its start
 @Composable
-private fun SearchBox(query: String, change: (String) -> Unit) {
+internal fun SearchBox(query: String, change: (String) -> Unit,
+                       hint: String = "جستجوی نمره، نام یا نام خانوادگی") {
     val shape = RoundedCornerShape(14.dp)
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(52.dp)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(42.dp)
             .background(Color(0xFF1C1C1C), shape).border(1.dp, Color(0xFF444444), shape)
             .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Canvas(Modifier.size(20.dp)) {
@@ -355,7 +402,7 @@ private fun SearchBox(query: String, change: (String) -> Unit) {
             cursorBrush = SolidColor(Accent),
             decorationBox = { field ->
                 Box(contentAlignment = Alignment.CenterStart) {
-                    if (query.isEmpty()) T("جستجوی نمره، نام یا نام خانوادگی", size = 14, color = Accent)
+                    if (query.isEmpty()) T(hint, size = 14, color = Accent)
                     field()
                 }
             }

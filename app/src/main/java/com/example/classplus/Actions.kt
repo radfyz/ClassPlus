@@ -13,6 +13,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -25,20 +30,35 @@ private fun LineIcon(vararg lines: List<Float>) = Canvas(Modifier.size(20.dp)) {
 
 @Composable
 internal fun EditButton(onClick: () -> Unit) = IconButton(onClick) {
-    LineIcon(
-        listOf(0.15f, 0.85f, 0.22f, 0.62f), listOf(0.15f, 0.85f, 0.38f, 0.78f),
-        listOf(0.22f, 0.62f, 0.68f, 0.16f), listOf(0.38f, 0.78f, 0.84f, 0.32f),
-        listOf(0.68f, 0.16f, 0.84f, 0.32f)
-    )
+    // Outlined pencil with a rounded end and a band below it, tip at the bottom left
+    Canvas(Modifier.size(20.dp)) {
+        val u = size.width / 24f
+        val pencil = Path().apply {
+            moveTo(16.5f * u, 3.5f * u)
+            cubicTo(17.6f * u, 2.4f * u, 19.4f * u, 2.4f * u, 20.5f * u, 3.5f * u)
+            cubicTo(21.6f * u, 4.6f * u, 21.6f * u, 6.4f * u, 20.5f * u, 7.5f * u)
+            lineTo(8f * u, 20f * u)
+            lineTo(3f * u, 21f * u)
+            lineTo(4f * u, 16f * u)
+            close()
+        }
+        val w = 1.8.dp.toPx()
+        drawPath(pencil, Accent, style = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawLine(Accent, Offset(14.5f * u, 5.5f * u), Offset(18.5f * u, 9.5f * u), w, StrokeCap.Round)
+    }
 }
 
 @Composable
 internal fun TrashButton(onClick: () -> Unit) = IconButton(onClick) {
-    LineIcon(
-        listOf(0.12f, 0.24f, 0.88f, 0.24f), listOf(0.38f, 0.1f, 0.62f, 0.1f),
-        listOf(0.22f, 0.24f, 0.28f, 0.9f), listOf(0.78f, 0.24f, 0.72f, 0.9f),
-        listOf(0.28f, 0.9f, 0.72f, 0.9f), listOf(0.42f, 0.4f, 0.42f, 0.74f), listOf(0.58f, 0.4f, 0.58f, 0.74f)
-    )
+    // Rounded bin with a handle on the lid and two lines inside, drawn on a 24x24 grid
+    Canvas(Modifier.size(20.dp)) {
+        val bin = PathParser().parsePathString(
+            "M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6v13a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V6M10 11v5M14 11v5"
+        ).toPath()
+        scale(size.width / 24f, pivot = Offset.Zero) {
+            drawPath(bin, Accent, style = Stroke(2.1f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+    }
 }
 
 @Composable
