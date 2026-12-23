@@ -1,5 +1,7 @@
 package com.example.classplus
 
+import androidx.compose.ui.graphics.toArgb
+import android.app.Activity
 import android.content.Context
 import android.os.Bundle
 import android.widget.Toast
@@ -59,6 +61,7 @@ internal val ButtonFill = Color(0xFF313131)
 internal val Ink = Color(0xFFF5F5F5)
 internal val Accent = Color(0xFF9E9E9E)   // pale grey, no pink
 internal val SoftLine = Color(0x24FFFFFF)
+private val PageBg = Color(0xFF20201E)   // background of the right-menu pages
 
 // Letters are Vazir Regular; every run of digits gets the bold number font
 private fun styled(s: String) = buildAnnotatedString {
@@ -162,8 +165,8 @@ private fun PageTabs(page: String, open: (String) -> Unit) {
     val shape = RoundedCornerShape(12.dp)
     Box(Modifier.fillMaxWidth().padding(top = 8.dp), Alignment.Center) {
         Row(Modifier.background(Color(0xFF2A2A2A), shape).border(1.dp, outline, shape)) {
-            listOf("schedule" to "برنامهٔ هفتگی", "roster" to "لیست کلاسی",
-                "grades" to "دفتر نمره", "attendance" to "حضور و غیاب").forEach { (id, title) ->
+            listOf("schedule" to "برنامهٔ هفتگی", "plan" to "طرح درس", "roster" to "لیست کلاسی",
+                "attendance" to "حضور و غیاب", "grades" to "دفتر نمره").forEach { (id, title) ->
                 val selected = page == id
                 val tint = if (selected) Ink else Accent
                 Box(
@@ -177,6 +180,7 @@ private fun PageTabs(page: String, open: (String) -> Unit) {
                 ) {
                     when (id) {
                         "schedule" -> GridIcon(false, tint)
+                        "plan" -> PlanIcon(tint)
                         "roster" -> ListIcon(tint)
                         "grades" -> GradeIcon(tint)
                         else -> GridIcon(true, tint)
@@ -218,31 +222,46 @@ fun App(resumes: Int) {
 
     if (page.isNotEmpty()) {
         BackHandler { if (page == "roster") leaveRoster() else page = "" }
-        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-            var waiting by remember { mutableStateOf<String?>(null) }
-            fun switchTo(next: String) {
-                rosterBack = ""
-                target = null
-                page = next
+        // The status and navigation bars take the page color while a page is open
+        val window = (context as Activity).window
+        DisposableEffect(Unit) {
+            val status = window.statusBarColor
+            val navigation = window.navigationBarColor
+            window.statusBarColor = PageBg.toArgb()
+            window.navigationBarColor = PageBg.toArgb()
+            onDispose {
+                window.statusBarColor = status
+                window.navigationBarColor = navigation
             }
-            PageTabs(page) { next ->
-                if (unsavedScores?.invoke() == true) waiting = next else switchTo(next)
-            }
-            waiting?.let { next ->
-                AlertDialog(
-                    onDismissRequest = { waiting = null },
-                    text = { T("نمره‌ها ثبت نشده‌اند. به صفحهٔ دیگر می‌روید؟") },
-                    confirmButton = { TextButton({ waiting = null; switchTo(next) }) { T("بله") } },
-                    dismissButton = { TextButton({ waiting = null }) { T("خیر") } }
-                )
-            }
-            Box(Modifier.weight(1f)) {
-                when (page) {
-                    "schedule" -> Schedule(drafts, history) { page = "" }
+        }
+        Surface(Modifier.fillMaxSize(), color = PageBg, contentColor = Ink) {
+            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                var waiting by remember { mutableStateOf<String?>(null) }
+                fun switchTo(next: String) {
+                    rosterBack = ""
+                    target = null
+                    page = next
+                }
+                PageTabs(page) { next ->
+                    if (unsavedScores?.invoke() == true) waiting = next else switchTo(next)
+                }
+                waiting?.let { next ->
+                    AlertDialog(
+                        onDismissRequest = { waiting = null },
+                        text = { T("نمره‌ها ثبت نشده‌اند. به صفحهٔ دیگر می‌روید؟") },
+                        confirmButton = { TextButton({ waiting = null; switchTo(next) }) { T("بله") } },
+                        dismissButton = { TextButton({ waiting = null }) { T("خیر") } }
+                    )
+                }
+                Box(Modifier.weight(1f)) {
+                    when (page) {
+                        "schedule" -> Schedule(drafts, history) { page = "" }
+                        "plan" -> LessonPlan(drafts, history) { page = "" }
                     "roster" -> Roster(drafts, history) { leaveRoster() }
-                    "grades" -> Gradebook(drafts, history, { rosterBack = "grades"; page = "roster" },
-                        target, { target = null }) { page = "" }
-                    else -> Attendance(drafts, history) { page = "" }
+                        "grades" -> Gradebook(drafts, history, { rosterBack = "grades"; page = "roster" },
+                            target, { target = null }) { page = "" }
+                        else -> Attendance(drafts, history) { page = "" }
+                    }
                 }
             }
         }
@@ -259,17 +278,21 @@ fun App(resumes: Int) {
                 onClick = { page = "schedule" }
             )
             NavigationDrawerItem(
+                icon = { PlanIcon() }, label = { T("طرح درس") }, selected = false,
+                onClick = { page = "plan" }
+            )
+            NavigationDrawerItem(
                 icon = { ListIcon() }, label = { T("لیست کلاسی") }, selected = false,
                 // The drawer stays open underneath, so closing the page returns to the menu
                 onClick = { page = "roster" }
             )
             NavigationDrawerItem(
-                icon = { GradeIcon() }, label = { T("دفتر نمره") }, selected = false,
-                onClick = { page = "grades" }
-            )
-            NavigationDrawerItem(
                 icon = { GridIcon(true) }, label = { T("حضور و غیاب") }, selected = false,
                 onClick = { page = "attendance" }
+            )
+            NavigationDrawerItem(
+                icon = { GradeIcon() }, label = { T("دفتر نمره") }, selected = false,
+                onClick = { page = "grades" }
             )
             HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), 0.5.dp, SoftLine)
             T("موارد اخیر", Modifier.padding(horizontal = 28.dp, vertical = 4.dp), 12, Accent)

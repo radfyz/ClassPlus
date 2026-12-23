@@ -44,6 +44,7 @@ private fun sessionDays(c: Context, school: String, className: String, storeKey:
     val records = loadAttendance(c, storeKey)
     val weekdays = mutableMapOf<Int, Set<Int>>()
     val taught = loadLogs(c).filter { it.school == school && it.className == className }.map { it.date }.toSet()
+    val exams = loadMarkedExamDays(c, school, className) + gradebookExamDays(c, school, className).keys
     val format = SimpleDateFormat("yyyy/MM/dd", ULocale("en_US@calendar=persian"))
     val day = Calendar.getInstance()
     val days = mutableListOf<Int>()
@@ -54,7 +55,7 @@ private fun sessionDays(c: Context, school: String, className: String, storeKey:
         val inTimetable = day.get(Calendar.DAY_OF_WEEK) % 7 in
             weekdays.getOrPut(year) { classWeekdays(c, year, school, className) }
         if (inTimetable) scheduled = true
-        if (inTimetable || date in taught || (records.optJSONObject(date)?.length() ?: 0) > 0) days.add(back)
+        if (inTimetable || date in taught || date in exams || (records.optJSONObject(date)?.length() ?: 0) > 0) days.add(back)
         day.add(Calendar.DAY_OF_YEAR, -1)
     }
     return if (scheduled) days else emptyList()
@@ -70,6 +71,22 @@ private fun daysBackOf(date: String): Int? {
     }
     return null
 }
+
+// A Jalali date with its weekday; a future date is shown as plain digits
+private fun longDate(date: String, daysBack: Int?): String {
+    if (daysBack == null) return date.map { if (it.isDigit()) '۰' + (it - '0') else it }.joinToString("")
+    val day = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -daysBack) }
+    return SimpleDateFormat("EEEE d MMMM yyyy", ULocale("fa_IR@calendar=persian")).format(day.time)
+}
+
+@Composable
+private fun ExamTick(label: String, checked: Boolean, enabled: Boolean = true, onClick: () -> Unit) =
+    Row(Modifier.clickable(enabled = enabled, onClick = onClick).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        TickBox(checked)
+        Spacer(Modifier.width(6.dp))
+        T(label, size = 13)
+    }
 
 @Composable
 fun Attendance(drafts: MutableMap<String, ClassList>, history: History, close: () -> Unit) {
@@ -111,6 +128,14 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, close: (
     val found = students.withIndex().filter { nameMatches(it.value, q) }
     val listState = rememberLazyListState()
     LaunchedEffect(q) { listState.scrollToItem(0) }
+
+    var examsOnly by remember(storeKey) { mutableStateOf(false) }
+    val marked = remember(storeKey, changes, history.version) {
+        if (ready) loadMarkedExamDays(context, school, className) else emptySet()
+    }
+    val graded = remember(storeKey, history.version) {
+        if (ready) gradebookExamDays(context, school, className) else emptyMap()
+    }
 
     var topicsOpen by remember { mutableStateOf(false) }
     var absent by remember { mutableStateOf<Student?>(null) }
@@ -167,8 +192,40 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, close: (
         if (ready && sessions.isEmpty()) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Alignment.Center) {
             T("این کلاس در برنامهٔ هفتگی نیست؛ همهٔ روزها نمایش داده می‌شوند", size = 11, color = Accent)
         }
+        if (ready) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween) {
+            val fromGradebook = date in graded
+            ExamTick(if (fromGradebook) "جلسهٔ آزمون (دفتر نمره)" else "جلسهٔ آزمون",
+                fromGradebook || date in marked, enabled = !fromGradebook) {
+                setExamDay(context, school, className, date, date !in marked)
+                changes++
+            }
+            ExamTick("همهٔ آزمون‌ها", examsOnly) { examsOnly = !examsOnly }
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (!ready || students.isEmpty()) Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
+            if (ready && examsOnly) {
+                // Newest first, within the school year of the shown day
+                val examDates = (marked + graded.keys).filter { yearOf(it) == yearOf(date) }.sortedDescending()
+                if (examDates.isEmpty()) Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
+                    T("در این سال تحصیلی جلسهٔ آزمونی ثبت نشده است", color = Accent)
+                } else LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                    items(examDates, key = { it }) { d ->
+                        val back = daysBackOf(d)
+                        val absentCount = all.optJSONObject(d)?.let { o ->
+                            o.keys().asSequence().count { o.optString(it) == "a" }
+                        } ?: 0
+                        Column(Modifier.fillMaxWidth()
+                                .clickable(enabled = back != null) { back?.let { picked = it; examsOnly = false } }
+                                .padding(vertical = 10.dp)) {
+                            T(longDate(d, back))
+                            val titles = graded[d]?.filter { it.isNotBlank() }?.joinToString("، ") ?: ""
+                            if (titles.isNotEmpty()) T(titles, size = 12, color = Accent)
+                            T("غایب: ${faNumber(absentCount)}", size = 11, color = Accent)
+                        }
+                        HorizontalDivider(color = SoftLine)
+                    }
+                }
+            } else if (!ready || students.isEmpty()) Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
                 T(if (ready) "ابتدا در «لیست کلاسی» دانش‌آموزان این کلاس را ثبت کنید"
                   else "ابتدا مدرسه و کلاس را انتخاب کنید", color = Accent)
             } else LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), state = listState) {

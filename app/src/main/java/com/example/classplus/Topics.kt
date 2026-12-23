@@ -115,6 +115,14 @@ internal fun TopicsDialog(school: String, className: String, date: String, class
                     previous.topics.forEach { TopicText(it) }
                     HorizontalDivider(Modifier.padding(vertical = 6.dp))
                 }
+                val next = remember {
+                    val taughtIds = planDone(context, school, className)
+                    planOf(context, school, className)?.items?.firstOrNull { it.id !in taughtIds }
+                }
+                if (next != null && topics.all { it.title.isBlank() })
+                    TextButton({ topics = listOf(Topic(title = next.title, pages = next.pages, solved = next.solved)) }) {
+                        T("از طرح درس: ${next.title}", size = 13, color = Accent)
+                    }
                 topics.forEachIndexed { i, topic ->
                     if (i > 0) HorizontalDivider(Modifier.padding(vertical = 8.dp))
                     Entry("مبحث", topic.title) { change(i, topic.copy(title = it)) }
@@ -130,7 +138,7 @@ internal fun TopicsDialog(school: String, className: String, date: String, class
                 TextButton({ listOpen = true }) { T("همهٔ جلسات", size = 13, color = Accent) }
             }
         },
-        confirmButton = { SaveButton { saveLog(context, school, className, date, topics); close() } },
+        confirmButton = { SaveButton { saveLog(context, school, className, date, topics); tickPlan(context, school, className, topics.map { it.title }); close() } },
         dismissButton = { CancelButton(close) }
     )
 

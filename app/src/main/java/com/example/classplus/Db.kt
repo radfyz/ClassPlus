@@ -183,10 +183,21 @@ fun moveClassData(c: Context, school: String, from: String, toSchool: String?, t
             d.deleteScores(school, from)
             d.deleteExams(school, from)
             d.deleteAttendance(school, from)
+            d.remove(examDaysKey(school, from))
+            d.remove(planOfKey(school, from))
+            d.remove(planDoneKey(school, from))
         } else {
             d.moveStudents(school, from, toSchool, to)
             d.moveExams(school, from, toSchool, to)
             d.moveAttendance(school, from, toSchool, to)
+            listOf(planOfKey(school, from) to planOfKey(toSchool, to),
+                   planDoneKey(school, from) to planDoneKey(toSchool, to)).forEach { (old, new) ->
+                d.setting(old)?.let { d.remove(old); d.put(Setting(new, it)) }
+            }
+            d.setting(examDaysKey(school, from))?.let {
+                d.remove(examDaysKey(school, from))
+                d.put(Setting(examDaysKey(toSchool, to), it))
+            }
         }
     }
 }
