@@ -266,6 +266,9 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
     fun wrong(v: String) = v.isNotEmpty() && v != ABSENT && (v.toDoubleOrNull()?.let { it > exam.max } ?: true)
     fun leave() { if (!exists || filled() != exam.scores) ask = "leave" else close() }
     BackHandler { leave() }
+    // The page tabs ask this before leaving, so typed scores are not lost silently
+    SideEffect { unsavedScores = { !exists || filled() != exam.scores } }
+    DisposableEffect(Unit) { onDispose { unsavedScores = null } }
     var target by remember { mutableStateOf<Exam?>(null) }
     var examMenu by remember { mutableStateOf(false) }
     fun go(other: Exam) {

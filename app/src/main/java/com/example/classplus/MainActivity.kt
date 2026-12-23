@@ -13,6 +13,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
@@ -111,20 +117,20 @@ private fun MenuIcon() = Canvas(Modifier.size(width = 22.dp, height = 12.dp)) {
 
 // Class list: three rows, each with a dot on the right (the reading start in RTL)
 @Composable
-private fun ListIcon() = Canvas(Modifier.size(22.dp)) {
+private fun ListIcon(color: Color = Ink) = Canvas(Modifier.size(22.dp)) {
     val w = 2.dp.toPx()
     listOf(0.22f, 0.5f, 0.78f).forEach {
         val y = size.height * it
-        drawCircle(Ink, w * 0.8f, Offset(size.width - w, y))
-        drawLine(Ink, Offset(w / 2, y), Offset(size.width * 0.68f, y), w, StrokeCap.Round)
+        drawCircle(color, w * 0.8f, Offset(size.width - w, y))
+        drawLine(color, Offset(w / 2, y), Offset(size.width * 0.68f, y), w, StrokeCap.Round)
     }
 }
 
 // Gradebook: an open book
 @Composable
-private fun GradeIcon() = Canvas(Modifier.size(22.dp)) {
+private fun GradeIcon(color: Color = Ink) = Canvas(Modifier.size(22.dp)) {
     val w = 2.dp.toPx()
-    fun line(x1: Float, y1: Float, x2: Float, y2: Float) = drawLine(Ink,
+    fun line(x1: Float, y1: Float, x2: Float, y2: Float) = drawLine(color,
         Offset(size.width * x1, size.height * y1), Offset(size.width * x2, size.height * y2), w, StrokeCap.Round)
     listOf(0.1f, 0.9f).forEach { x ->
         line(x, 0.15f, x, 0.75f)
@@ -136,8 +142,8 @@ private fun GradeIcon() = Canvas(Modifier.size(22.dp)) {
 
 // Timetable grid; with a tick it stands for attendance
 @Composable
-private fun GridIcon(tick: Boolean) = Canvas(Modifier.size(22.dp)) {
-    fun line(x1: Float, y1: Float, x2: Float, y2: Float) = drawLine(Ink,
+private fun GridIcon(tick: Boolean, color: Color = Ink) = Canvas(Modifier.size(22.dp)) {
+    fun line(x1: Float, y1: Float, x2: Float, y2: Float) = drawLine(color,
         Offset(size.width * x1, size.height * y1), Offset(size.width * x2, size.height * y2),
         2.dp.toPx(), StrokeCap.Round)
     line(0.1f, 0.15f, 0.9f, 0.15f); line(0.1f, 0.9f, 0.9f, 0.9f)
@@ -148,6 +154,41 @@ private fun GridIcon(tick: Boolean) = Canvas(Modifier.size(22.dp)) {
         line(0.1f, 0.4f, 0.9f, 0.4f); line(0.5f, 0.4f, 0.5f, 0.9f)
     }
 }
+
+// The pages of the right menu as icon-only tabs: a rounded bar with the open page raised out of it
+@Composable
+private fun PageTabs(page: String, open: (String) -> Unit) {
+    val outline = Color(0xFF4A4A4A)
+    val shape = RoundedCornerShape(12.dp)
+    Box(Modifier.fillMaxWidth().padding(top = 8.dp), Alignment.Center) {
+        Row(Modifier.background(Color(0xFF2A2A2A), shape).border(1.dp, outline, shape)) {
+            listOf("schedule" to "برنامهٔ هفتگی", "roster" to "لیست کلاسی",
+                "grades" to "دفتر نمره", "attendance" to "حضور و غیاب").forEach { (id, title) ->
+                val selected = page == id
+                val tint = if (selected) Ink else Accent
+                Box(
+                    Modifier.size(width = 64.dp, height = 44.dp)
+                        .then(if (selected) Modifier.background(Color(0xFF141414), shape).border(1.dp, outline, shape) else Modifier)
+                        .clip(shape)
+                        .selectable(selected, role = Role.Tab) { if (!selected) open(id) }
+                        // The name is only read out by screen readers
+                        .semantics { contentDescription = title },
+                    Alignment.Center
+                ) {
+                    when (id) {
+                        "schedule" -> GridIcon(false, tint)
+                        "roster" -> ListIcon(tint)
+                        "grades" -> GradeIcon(tint)
+                        else -> GridIcon(true, tint)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Set while a score sheet is open; true when it holds scores that are not saved yet
+internal var unsavedScores: (() -> Boolean)? = null
 
 @Composable
 fun App(resumes: Int) {
@@ -177,12 +218,33 @@ fun App(resumes: Int) {
 
     if (page.isNotEmpty()) {
         BackHandler { if (page == "roster") leaveRoster() else page = "" }
-        when (page) {
-            "schedule" -> Schedule(drafts, history) { page = "" }
-            "roster" -> Roster(drafts, history) { leaveRoster() }
-            "grades" -> Gradebook(drafts, history, { rosterBack = "grades"; page = "roster" },
-                target, { target = null }) { page = "" }
-            else -> Attendance(drafts, history) { page = "" }
+        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+            var waiting by remember { mutableStateOf<String?>(null) }
+            fun switchTo(next: String) {
+                rosterBack = ""
+                target = null
+                page = next
+            }
+            PageTabs(page) { next ->
+                if (unsavedScores?.invoke() == true) waiting = next else switchTo(next)
+            }
+            waiting?.let { next ->
+                AlertDialog(
+                    onDismissRequest = { waiting = null },
+                    text = { T("نمره‌ها ثبت نشده‌اند. به صفحهٔ دیگر می‌روید؟") },
+                    confirmButton = { TextButton({ waiting = null; switchTo(next) }) { T("بله") } },
+                    dismissButton = { TextButton({ waiting = null }) { T("خیر") } }
+                )
+            }
+            Box(Modifier.weight(1f)) {
+                when (page) {
+                    "schedule" -> Schedule(drafts, history) { page = "" }
+                    "roster" -> Roster(drafts, history) { leaveRoster() }
+                    "grades" -> Gradebook(drafts, history, { rosterBack = "grades"; page = "roster" },
+                        target, { target = null }) { page = "" }
+                    else -> Attendance(drafts, history) { page = "" }
+                }
+            }
         }
         return
     }
