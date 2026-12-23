@@ -232,7 +232,7 @@ fun Schedule(drafts: MutableMap<String, ClassList>, history: History, close: () 
                 Option("فقط نام مدرسه (بدون نام کلاس)", schoolOnly) { schoolOnly = it; keep(SCHOOL_ONLY, it) }
             }
             else if (school.isEmpty()) Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
-                T("ابتدا مدرسه را انتخاب کنید", color = Accent)
+                T("ابتدا مدرسه را انتخاب کنید.", color = Accent)
             } else key(year, school, subjects) { Timetable(year, school, selection.classes, history) }
         }
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -454,14 +454,15 @@ private fun Timetable(year: Int, school: String, classes: List<String>, history:
             title = { T("${Days[day]}، زنگ ${i + 1}", size = 17) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    if (classes.isEmpty()) T("اول از بالای همین صفحه کلاس بسازید")
+                    if (classes.isEmpty()) T("اول از بالای همین صفحه کلاس بسازید.")
                     (classes + "").forEach {
                         Row(Modifier.fillMaxWidth().clickable { chosen = it }, verticalAlignment = Alignment.CenterVertically) {
                             RadioButton(chosen == it, { chosen = it })
                             T(it.ifEmpty { "بدون کلاس" })
                         }
                     }
-                    if (chosen.isNotEmpty()) Field("درس این زنگ (اختیاری)", own) { own = it }
+                    // Always shown, so the dialog keeps its height
+                    Field("درس این زنگ (اختیاری)", own, chosen.isNotEmpty()) { own = it }
                 }
             },
             confirmButton = {
@@ -480,8 +481,8 @@ private fun Timetable(year: Int, school: String, classes: List<String>, history:
 }
 
 @Composable
-private fun Field(label: String, value: String, change: (String) -> Unit) = OutlinedTextField(
-    value, change, Modifier.fillMaxWidth(), label = { T(label, size = 12) }, singleLine = true,
+private fun Field(label: String, value: String, enabled: Boolean = true, change: (String) -> Unit) = OutlinedTextField(
+    value, change, Modifier.fillMaxWidth(), enabled = enabled, label = { T(label, size = 12) }, singleLine = true,
     textStyle = TextStyle(fontFamily = Vazir, fontSize = 15.sp)
 )
 

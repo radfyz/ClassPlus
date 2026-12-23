@@ -75,11 +75,11 @@ DATA && DATA.titles.forEach(function(t){var p=document.createElement('p');p.text
 function show(){
   var code=latin(el('code').value);
   el('score').textContent='';
-  if(code.length<8||code.length>10){el('name').textContent='کد ملی باید ۱۰ رقم باشد';return}
+  if(code.length<8||code.length>10){el('name').textContent='کد ملی باید ۱۰ رقم باشد.';return}
   el('name').textContent='در حال جستجو...';
   setTimeout(function(){
     var r=find(('00'+code).slice(-10));
-    el('name').textContent=r?r.n:'نمره‌ای با این کد ملی پیدا نشد';
+    el('name').textContent=r?r.n:'نمره‌ای با این کد ملی پیدا نشد.';
     el('score').textContent=r?r.s:'';
   },30);
 }

@@ -132,7 +132,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (plan == null) Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
-                T(if (ready) "برای این کلاس هنوز طرح درسی انتخاب نشده است" else "ابتدا مدرسه و کلاس را انتخاب کنید", color = Accent)
+                T(if (ready) "برای این کلاس هنوز طرح درسی انتخاب نشده است." else "ابتدا مدرسه و کلاس را انتخاب کنید.", color = Accent)
             } else {
                 // Opens at the current month
                 val month = remember {

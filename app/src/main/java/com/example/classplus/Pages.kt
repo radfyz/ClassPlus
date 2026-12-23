@@ -121,11 +121,13 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, close: (
     val marked = remember(storeKey, changes, history.version) {
         if (ready) loadMarkedExamDays(context, school, className) else emptySet()
     }
-    val graded = remember(storeKey, history.version) {
+    val graded = remember(storeKey, changes, history.version) {
         if (ready) gradebookExamDays(context, school, className) else emptyMap()
     }
 
     var topicsOpen by remember { mutableStateOf(false) }
+    // The session date a gradebook exam is being added for
+    var newExamDate by remember(storeKey) { mutableStateOf<String?>(null) }
     var absent by remember { mutableStateOf<Student?>(null) }
     var saves by remember { mutableStateOf(0) }
     val taught = remember(storeKey, date, saves, history.version) {
@@ -141,6 +143,18 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, close: (
     fun yearOf(d: String) = yearOfDate(d)
     fun total(code: String, status: String) =
         all.keys().asSequence().count { yearOf(it) == yearOf(date) && all.getJSONObject(it).optString(code) == status }
+
+    newExamDate?.let { examDate ->
+        NewExam(start = examDate, cancel = { newExamDate = null }) { exam ->
+            val key = "exams:$school\u001F$className"
+            saveExams(context, key, loadExams(context, key) + exam)
+            // From now on the tick follows the gradebook exam, also if it is moved or deleted
+            setExamDay(context, school, className, examDate, false)
+            changes++
+            newExamDate = null
+        }
+        return
+    }
 
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         PageHeader("حضور و غیاب", selection, history)
@@ -178,7 +192,7 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, close: (
             }
         }
         if (ready && sessions.isEmpty()) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Alignment.Center) {
-            T("این کلاس در برنامهٔ هفتگی نیست؛ همهٔ روزها نمایش داده می‌شوند", size = 11, color = Accent)
+            T("این کلاس در برنامهٔ هفتگی نیست؛ همهٔ روزها نمایش داده می‌شوند.", size = 11, color = Accent)
         }
         if (ready) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.SpaceBetween) {
@@ -190,12 +204,17 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, close: (
             }
             ExamTick("همهٔ آزمون‌ها", examsOnly) { examsOnly = !examsOnly }
         }
+        // A marked session with no exam in the gradebook yet
+        if (ready && !examsOnly && students.isNotEmpty() && date in marked && date !in graded)
+            TextButton({ newExamDate = date }, Modifier.padding(horizontal = 8.dp)) {
+                T("ثبت در دفتر نمره", size = 13, color = Accent)
+            }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (ready && examsOnly) {
                 // Newest first, within the school year of the shown day
                 val examDates = (marked + graded.keys).filter { yearOf(it) == yearOf(date) }.sortedDescending()
                 if (examDates.isEmpty()) Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
-                    T("در این سال تحصیلی جلسهٔ آزمونی ثبت نشده است", color = Accent)
+                    T("در این سال تحصیلی جلسهٔ آزمونی ثبت نشده است.", color = Accent)
                 } else LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                     items(examDates, key = { it }) { d ->
                         val back = daysBackOf(d)
@@ -214,8 +233,8 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, close: (
                     }
                 }
             } else if (!ready || students.isEmpty()) Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
-                T(if (ready) "ابتدا در «لیست کلاسی» دانش‌آموزان این کلاس را ثبت کنید"
-                  else "ابتدا مدرسه و کلاس را انتخاب کنید", color = Accent)
+                T(if (ready) "ابتدا در «لیست کلاسی» دانش‌آموزان این کلاس را ثبت کنید."
+                  else "ابتدا مدرسه و کلاس را انتخاب کنید.", color = Accent)
             } else LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), state = listState) {
                 items(found, key = { it.value.code }) { (i, s) ->
                     val status = day.optString(s.code)

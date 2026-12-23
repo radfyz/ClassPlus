@@ -177,7 +177,7 @@ private fun AllSessions(logs: List<SessionLog>, startClass: String, startYear: I
                     }
                 }
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    if (shown.isEmpty()) T("چیزی ثبت نشده است", color = Accent)
+                    if (shown.isEmpty()) T("چیزی ثبت نشده است.", color = Accent)
                     shown.forEachIndexed { i, log ->
                         // Sessions of a deleted class can be read but not opened
                         val exists = log.className in classes
@@ -208,7 +208,7 @@ internal fun AbsenceDialog(name: String, school: String, className: String, date
                 dates.sortedDescending().forEach { date ->
                     T(showDate(date), size = 12, color = Accent)
                     val log = logs.find { it.date == date }
-                    if (log == null) T("مبحثی ثبت نشده", size = 13) else log.topics.forEach { TopicText(it) }
+                    if (log == null) T("مبحثی ثبت نشده.", size = 13) else log.topics.forEach { TopicText(it) }
                     HorizontalDivider(Modifier.padding(vertical = 6.dp))
                 }
             }

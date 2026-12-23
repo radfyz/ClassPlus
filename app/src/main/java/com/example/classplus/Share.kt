@@ -179,11 +179,11 @@ internal fun shareGradePage(context: Context, titles: List<String>, rows: List<T
         records.put(hex(sha256(key, byteArrayOf(0))), hex(box))
     }
     if (records.length() == 0) {
-        Toast.makeText(context, "هیچ دانش‌آموزی کد ملی ندارد", Toast.LENGTH_LONG).show()
+        Toast.makeText(context, "هیچ دانش‌آموزی کد ملی ندارد.", Toast.LENGTH_LONG).show()
         return
     }
     if (missing > 0)
-        Toast.makeText(context, "${faNumber(missing)} دانش‌آموز بدون کد ملی در صفحه نیستند", Toast.LENGTH_LONG).show()
+        Toast.makeText(context, "${faNumber(missing)} دانش‌آموز بدون کد ملی در صفحه نیستند.", Toast.LENGTH_LONG).show()
     val data = JSONObject().put("salt", salt).put("rounds", ROUNDS)
         .put("titles", JSONArray(titles)).put("records", records)
     val page = context.assets.open("grades.html").bufferedReader().use { it.readText() }

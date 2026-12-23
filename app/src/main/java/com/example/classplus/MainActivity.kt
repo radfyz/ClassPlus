@@ -31,10 +31,12 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.SpanStyle
@@ -319,11 +321,17 @@ fun App(resumes: Int) {
                 TextButton({ scope.launch { drawer.open() } }) { MenuIcon() }
                 T("‎Class+‎", Modifier.weight(1f).wrapContentWidth(), 20)
                 var menu by remember { mutableStateOf(false) }
-                var settings by remember { mutableStateOf(false) }
+                var settings by rememberSaveable { mutableStateOf(false) }
                 Box {
                     TextButton({ menu = true }) { T("⋮", size = 24) }
-                    DropdownMenu(menu, { menu = false }) {
-                        DropdownMenuItem(text = { T("تنظیمات") }, onClick = { menu = false; settings = true })
+                    // As on a 720 x 1600 screenshot: a fixed width; the height grows with the items up to a maximum
+                    val screen = LocalConfiguration.current
+                    DropdownMenu(menu, { menu = false },
+                        Modifier.width((screen.screenWidthDp * 0.535f).dp).heightIn(max = (screen.screenHeightDp * 0.53f).dp)) {
+                        // New items go above this one; settings stays at the bottom
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), Alignment.CenterEnd) {
+                            SettingsButton { menu = false; settings = true }
+                        }
                     }
                 }
                 if (settings) SettingsDialog { settings = false }
@@ -332,10 +340,29 @@ fun App(resumes: Int) {
     }
 }
 
+// A white gear in an orange circle
+@Composable
+private fun SettingsButton(onClick: () -> Unit) {
+    val orange = Color(0xFFDA7757)
+    Canvas(Modifier.size(40.dp).clip(CircleShape).background(orange)
+            .clickable(onClick = onClick).semantics { contentDescription = "تنظیمات" }) {
+        val unit = size.minDimension / 40f
+        // Eight teeth around a ring
+        for (i in 0 until 8) {
+            val angle = i * Math.PI / 4
+            val direction = Offset(kotlin.math.cos(angle).toFloat(), kotlin.math.sin(angle).toFloat())
+            drawLine(Color.White, center + direction * (7f * unit), center + direction * (10.5f * unit), 3.6f * unit)
+        }
+        drawCircle(Color.White, 8f * unit)
+        drawCircle(orange, 3.5f * unit)
+    }
+}
+
 // A tap on a calendar applies it at once
 @Composable
 private fun SettingsDialog(close: () -> Unit) {
     val context = LocalContext.current
+    val backup = rememberBackupActions()
     AlertDialog(
         onDismissRequest = close,
         title = { T("تنظیمات", size = 17) },
@@ -349,6 +376,10 @@ private fun SettingsDialog(close: () -> Unit) {
                         T(label)
                     }
                 }
+                HorizontalDivider(Modifier.padding(vertical = 8.dp), 0.5.dp, SoftLine)
+                T("پشتیبان (گوشی یا گوگل‌درایو)", size = 13, color = Accent)
+                TextButton(backup.save) { T("تهیهٔ پشتیبان") }
+                TextButton(backup.load) { T("بازیابی پشتیبان") }
             }
         },
         confirmButton = { CancelButton(close) }
@@ -504,7 +535,7 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         val found = runCatching { importXlsx(context, uri) }.getOrNull()
-        if (found.isNullOrEmpty()) toast("فایل خوانده نشد یا داده‌ای نداشت")
+        if (found.isNullOrEmpty()) toast("فایل خوانده نشد یا داده‌ای نداشت.")
         else {
             val codes = rows.map { it.code }.toSet()
             val new = found.filter { it.code.isBlank() || it.code !in codes }
@@ -538,11 +569,11 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
         }
         if (current == null) {
             Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), Alignment.Center) {
-                T("ابتدا مدرسه و کلاس را انتخاب کنید", color = Accent)
+                T("ابتدا مدرسه و کلاس را انتخاب کنید.", color = Accent)
             }
         } else if (tab == 1) {
             Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                T("ستون‌های فایل: کد ملی، نام، نام خانوادگی")
+                T("ستون‌های فایل: کد ملی، نام، نام خانوادگی.")
                 TextButton({
                     picker.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/octet-stream"))
                 }) { T("باز کردن فایل اکسل", size = 17, color = Accent) }
@@ -585,12 +616,12 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
                     val bad = list.indexOfFirst { it.code.length != 10 || it.first.isBlank() || it.last.isBlank() }
                     val repeated = list.map { it.code }.distinct().size != list.size
                     when {
-                        list.isEmpty() -> toast("هیچ دانش‌آموزی وارد نشده")
-                        bad >= 0 -> toast("ردیف ${faNumber(bad + 1)} کامل نیست (کد ملی باید ۱۰ رقم باشد)")
-                        repeated -> toast("کد ملی تکراری وجود دارد")
+                        list.isEmpty() -> toast("هیچ دانش‌آموزی وارد نشده.")
+                        bad >= 0 -> toast("ردیف ${faNumber(bad + 1)} کامل نیست (کد ملی باید ۱۰ رقم باشد).")
+                        repeated -> toast("کد ملی تکراری وجود دارد.")
                         else -> {
                             rows.clear(); rows.addAll(list)
-                            save(context, current.key, list); setLocked(true); toast("ثبت شد")
+                            save(context, current.key, list); setLocked(true); toast("ثبت شد.")
                         }
                     }
                 }
@@ -652,7 +683,7 @@ internal fun PickerBox(names: List<String>, selected: String, title: String, add
                 }
             }
             if (!editable) {
-                if (names.isEmpty()) T("از «برنامهٔ هفتگی» اضافه کنید", Modifier.padding(14.dp), 13, Accent)
+                if (names.isEmpty()) T("از «برنامهٔ هفتگی» اضافه کنید.", Modifier.padding(14.dp), 13, Accent)
             } else {
                 if (adding) {
                     val requester = remember { FocusRequester() }

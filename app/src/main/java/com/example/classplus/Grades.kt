@@ -167,10 +167,10 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoste
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (!ready) Message("ابتدا مدرسه و کلاس را انتخاب کنید")
+            if (!ready) Message("ابتدا مدرسه و کلاس را انتخاب کنید.")
             else if (students.isEmpty()) RosterHint(openRoster)
             else if (tab == 0) {
-                if (exams.isEmpty()) Message("هنوز آزمونی ثبت نشده")
+                if (exams.isEmpty()) Message("هنوز آزمونی ثبت نشده.")
                 else LazyColumn {
                     items(exams.reversed()) { e ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -206,7 +206,7 @@ private fun Message(text: String) =
 @Composable
 private fun RosterHint(open: () -> Unit) {
     val link = "«لیست کلاسی»"
-    val message = "ابتدا در $link دانش‌آموزان این کلاس را ثبت کنید"
+    val message = "ابتدا در $link دانش‌آموزان این کلاس را ثبت کنید."
     val start = message.indexOf(link)
     val text = buildAnnotatedString {
         append(message)
@@ -220,10 +220,10 @@ private fun RosterHint(open: () -> Unit) {
 }
 
 @Composable
-private fun NewExam(old: Exam? = null, cancel: () -> Unit, done: (Exam) -> Unit) {
+internal fun NewExam(old: Exam? = null, start: String? = null, cancel: () -> Unit, done: (Exam) -> Unit) {
     var title by remember { mutableStateOf(old?.title ?: "") }
     var subject by remember { mutableStateOf(old?.subject ?: "") }
-    var date by remember { mutableStateOf(old?.date ?: todayDate()) }
+    var date by remember { mutableStateOf(old?.date ?: start ?: todayDate()) }
     var max by remember { mutableStateOf(old?.let { plain(it.max) } ?: "20") }
     val top = max.toDoubleOrNull() ?: 0.0
     // The highest score already saved; the new maximum can't be below it
@@ -242,14 +242,14 @@ private fun NewExam(old: Exam? = null, cancel: () -> Unit, done: (Exam) -> Unit)
         if (picking) ExamDatePicker(date, { picking = false }) { date = it; picking = false }
         OutlinedTextField(show(max), { max = cleanScore(it) }, Modifier.fillMaxWidth(), label = { T("سقف نمره") },
             singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-        if (top > 0 && top < best) T("سقف نمره نمی‌تواند کمتر از بالاترین نمرهٔ ثبت‌شده (${format(best)}) باشد", size = 12, color = Accent)
+        if (top > 0 && top < best) T("سقف نمره نمی‌تواند کمتر از بالاترین نمرهٔ ثبت‌شده (${format(best)}) باشد.", size = 12, color = Accent)
         Spacer(Modifier.weight(1f))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             IconPill(false, Modifier.weight(1f), onClick = cancel)
             val valid = title.isNotBlank() && top > 0 && top >= best
             fun result() = Exam(old?.id ?: System.currentTimeMillis(), title.trim(), subject.trim(), date.trim(), top,
                 old?.scores ?: emptyMap())
-            if (old == null) Pill("ادامه", Modifier.weight(1f), valid) { done(result()) }
+            if (old == null && start == null) Pill("ادامه", Modifier.weight(1f), valid) { done(result()) }
             else IconPill(true, Modifier.weight(1f), valid) { done(result()) }
         }
     }
@@ -345,7 +345,7 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
             }
             if (exists) ThemedShareButton(allowed = {
                 val bad = scores.values.any { wrong(it) }
-                if (bad) Toast.makeText(context, "نمره‌های قرمز بیشتر از سقف یا نادرست هستند", Toast.LENGTH_LONG).show()
+                if (bad) Toast.makeText(context, "نمره‌های قرمز بیشتر از سقف یا نادرست هستند.", Toast.LENGTH_LONG).show()
                 !bad
             }, web = {
                 shareGradePage(context,
@@ -425,7 +425,7 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
             Pill("بستن", Modifier.weight(1f)) { leave() }
             IconPill(true, Modifier.weight(1f)) {
                 if (scores.values.any { wrong(it) })
-                    Toast.makeText(context, "نمره‌های قرمز بیشتر از سقف یا نادرست هستند", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, "نمره‌های قرمز بیشتر از سقف یا نادرست هستند.", Toast.LENGTH_LONG).show()
                 else save(exam.copy(scores = filled()))
             }
             RoundButton("◀", next != null) { next?.let { go(it) } }

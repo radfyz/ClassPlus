@@ -27,6 +27,16 @@ data class Setting(@PrimaryKey val k: String, val v: String)
 @Dao
 interface ClassDao {
     @Query("SELECT * FROM kv") fun settings(): List<Setting>
+    // For backup and restore
+    @Query("SELECT * FROM students") fun allStudents(): List<StudentRow>
+    @Query("SELECT * FROM exams") fun allExams(): List<ExamRow>
+    @Query("SELECT * FROM scores") fun allScores(): List<ScoreRow>
+    @Query("SELECT * FROM attendance") fun allAttendance(): List<AttendanceRow>
+    @Query("DELETE FROM kv") fun clearSettings()
+    @Query("DELETE FROM students") fun clearStudents()
+    @Query("DELETE FROM exams") fun clearExams()
+    @Query("DELETE FROM scores") fun clearScores()
+    @Query("DELETE FROM attendance") fun clearAttendance()
     @Query("SELECT v FROM kv WHERE k = :k") fun setting(k: String): String?
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun put(row: Setting)
     @Query("DELETE FROM kv WHERE k = :k") fun remove(k: String)
