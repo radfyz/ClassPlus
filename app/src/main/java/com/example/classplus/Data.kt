@@ -16,15 +16,53 @@ fun latinDigits(s: String) = s.map { if (it.isDigit()) Character.digit(it, 10).t
 
 fun faNumber(n: Int) = n.toString().map { '۰' + (it - '0') }.joinToString("")
 
-fun load(c: Context): List<Student> {
-    val a = JSONArray(c.getSharedPreferences("class", 0).getString("students", "[]"))
+fun load(c: Context, key: String): List<Student> {
+    val a = JSONArray(c.getSharedPreferences("class", 0).getString(key, "[]"))
     return List(a.length()) { a.getJSONObject(it).run { Student(getString("c"), getString("f"), getString("l")) } }
 }
 
-fun save(c: Context, list: List<Student>) {
+fun save(c: Context, key: String, list: List<Student>) {
     val a = JSONArray()
     list.forEach { a.put(JSONObject().put("c", it.code).put("f", it.first).put("l", it.last)) }
-    c.getSharedPreferences("class", 0).edit().putString("students", a.toString()).apply()
+    c.getSharedPreferences("class", 0).edit().putString(key, a.toString()).apply()
+}
+
+// Saved names for one picker box: listKey holds all of them, selectedKey the chosen one
+fun loadNames(c: Context, listKey: String): List<String> {
+    val a = JSONArray(c.getSharedPreferences("class", 0).getString(listKey, "[]"))
+    return List(a.length()) { a.getString(it) }
+}
+
+fun loadSelected(c: Context, selectedKey: String): String =
+    c.getSharedPreferences("class", 0).getString(selectedKey, "") ?: ""
+
+fun saveNames(c: Context, listKey: String, names: List<String>, selectedKey: String, selected: String) {
+    c.getSharedPreferences("class", 0).edit()
+        .putString(listKey, JSONArray(names).toString()).putString(selectedKey, selected).apply()
+}
+
+// Each school has its own classes. Classes saved by version 1.2 move to the first school opened.
+fun openSchool(c: Context, school: String): List<String> {
+    if (school.isEmpty()) return emptyList()
+    val prefs = c.getSharedPreferences("class", 0)
+    if (prefs.contains("classes") && !prefs.contains("classes:$school")) {
+        prefs.edit()
+            .putString("classes:$school", prefs.getString("classes", "[]"))
+            .putString("className:$school", prefs.getString("className", ""))
+            .remove("classes").remove("className").apply()
+    }
+    return loadNames(c, "classes:$school")
+}
+
+fun studentsKey(school: String, className: String) = "students:$school\u001F$className"
+
+// The single list saved by older versions moves to the first class opened
+fun openClass(c: Context, key: String): List<Student> {
+    val prefs = c.getSharedPreferences("class", 0)
+    if (prefs.contains("students") && !prefs.contains(key)) {
+        prefs.edit().putString(key, prefs.getString("students", "[]")).remove("students").apply()
+    }
+    return load(c, key)
 }
 
 private fun parser(bytes: ByteArray) = Xml.newPullParser().apply { setInput(bytes.inputStream(), "UTF-8") }

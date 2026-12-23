@@ -14,6 +14,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -94,13 +99,12 @@ fun App() {
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     var open by remember { mutableStateOf(false) }
-    val saved = remember { load(context) }
-    val rows = remember { mutableStateListOf<Student>().apply { addAll(saved.ifEmpty { listOf(Student()) }) } }
-    var locked by remember { mutableStateOf(saved.isNotEmpty()) }
+    // Unsaved edits of each class stay here while the app is running
+    val drafts = remember { mutableMapOf<String, ClassList>() }
 
     if (open) {
         BackHandler { open = false }
-        Roster(rows, locked, { locked = it }) { open = false }
+        Roster(drafts) { open = false }
         return
     }
     BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
@@ -110,8 +114,9 @@ fun App() {
             T("‎Class+‎", Modifier.padding(20.dp), 22, Accent)
             HorizontalDivider()
             NavigationDrawerItem(
-                label = { T("ورود لیست دانش‌آموزان") }, selected = false,
-                onClick = { open = true; scope.launch { drawer.snapTo(DrawerValue.Closed) } }
+                label = { T("لیست کلاسی") }, selected = false,
+                // The drawer stays open underneath, so closing the page returns to the menu
+                onClick = { open = true }
             )
         }
     }) {
@@ -126,11 +131,44 @@ fun App() {
     }
 }
 
+class ClassList(val key: String, saved: List<Student>) {
+    val rows = mutableStateListOf<Student>().apply { addAll(saved.ifEmpty { listOf(Student()) }) }
+    var locked by mutableStateOf(saved.isNotEmpty())
+}
+
 @Composable
-fun Roster(rows: MutableList<Student>, locked: Boolean, setLocked: (Boolean) -> Unit, close: () -> Unit) {
+fun Roster(drafts: MutableMap<String, ClassList>, close: () -> Unit) {
     val context = LocalContext.current
     var tab by remember { mutableStateOf(0) }
     fun toast(m: String) = Toast.makeText(context, m, Toast.LENGTH_LONG).show()
+
+    var schools by remember { mutableStateOf(loadNames(context, "schools")) }
+    var school by remember { mutableStateOf(loadSelected(context, "school")) }
+    var classes by remember { mutableStateOf(openSchool(context, school)) }
+    var className by remember { mutableStateOf(loadSelected(context, "className:$school")) }
+
+    fun chooseSchool(item: String) {
+        if (item !in schools) schools = schools + item
+        school = item
+        saveNames(context, "schools", schools, "school", item)
+        classes = openSchool(context, item)
+        className = loadSelected(context, "className:$item")
+    }
+    fun chooseClass(item: String) {
+        if (item !in classes) classes = classes + item
+        className = item
+        saveNames(context, "classes:$school", classes, "className:$school", item)
+    }
+
+    val current = remember(school, className) {
+        if (school.isEmpty() || className.isEmpty()) null
+        else studentsKey(school, className).let { key ->
+            drafts.getOrPut(key) { ClassList(key, openClass(context, key)) }
+        }
+    }
+    val rows = current?.rows ?: mutableListOf()
+    val locked = current?.locked ?: true
+    fun setLocked(value: Boolean) { current?.locked = value }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -149,7 +187,12 @@ fun Roster(rows: MutableList<Student>, locked: Boolean, setLocked: (Boolean) -> 
 
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            T("ورود لیست دانش‌آموزان", Modifier.weight(1f).padding(16.dp), 19)
+            T("لیست کلاسی", Modifier.weight(1f).padding(16.dp), 19)
+        }
+        PickerBox(schools, school, "نام دبیرستان", "افزودن دبیرستان...") { chooseSchool(it) }
+        // A class belongs to a school, so this box appears once a school is chosen
+        if (school.isNotEmpty()) key(school) {
+            PickerBox(classes, className, "نام کلاس", "افزودن کلاس...") { chooseClass(it) }
         }
         TabRow(
             tab,
@@ -160,7 +203,11 @@ fun Roster(rows: MutableList<Student>, locked: Boolean, setLocked: (Boolean) -> 
                 Tab(tab == i, { tab = i }, text = { T(title) })
             }
         }
-        if (tab == 1) {
+        if (current == null) {
+            Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), Alignment.Center) {
+                T("ابتدا دبیرستان و کلاس را انتخاب کنید", color = Accent)
+            }
+        } else if (tab == 1) {
             Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 T("ستون‌های فایل: کد ملی، نام، نام خانوادگی")
                 TextButton({
@@ -199,7 +246,7 @@ fun Roster(rows: MutableList<Student>, locked: Boolean, setLocked: (Boolean) -> 
         // Fixed bottom bar; in RTL the first item sits at the bottom right
         Row(Modifier.fillMaxWidth().padding(12.dp), Arrangement.spacedBy(10.dp)) {
             Pill("بستن", Modifier.weight(1f), onClick = close)
-            if (tab == 0) {
+            if (tab == 0 && current != null) {
                 Pill("ثبت", Modifier.weight(1f), !locked) {
                     val list = rows.filterNot { it.isBlank }
                     val bad = list.indexOfFirst { it.code.length != 10 || it.first.isBlank() || it.last.isBlank() }
@@ -210,11 +257,73 @@ fun Roster(rows: MutableList<Student>, locked: Boolean, setLocked: (Boolean) -> 
                         repeated -> toast("کد ملی تکراری وجود دارد")
                         else -> {
                             rows.clear(); rows.addAll(list)
-                            save(context, list); setLocked(true); toast("ثبت شد")
+                            save(context, current.key, list); setLocked(true); toast("ثبت شد")
                         }
                     }
                 }
                 Pill("ویرایش", Modifier.weight(1f), locked) { setLocked(false) }
+            }
+        }
+    }
+}
+
+// Expandable box for choosing or adding a name (high school, class)
+@Composable
+private fun PickerBox(names: List<String>, selected: String, title: String, addLabel: String, onChoose: (String) -> Unit) {
+    val focus = LocalFocusManager.current
+    var expanded by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+
+    fun endAdding() { adding = false; name = ""; focus.clearFocus() }
+    fun collapse() { expanded = false; endAdding() }
+    fun choose(item: String) {
+        onChoose(item)
+        collapse()
+    }
+    fun add() {
+        val item = name.trim()
+        if (item.isEmpty()) return
+        choose(item)
+    }
+
+    BackHandler(expanded) { collapse() }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp).border(0.5.dp, SoftLine)) {
+        Row(Modifier.fillMaxWidth().clickable { if (expanded) collapse() else expanded = true }.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            T(selected.ifEmpty { title }, Modifier.weight(1f))
+            T(if (expanded) "▲" else "▼", size = 11, color = Accent)
+        }
+        if (expanded) {
+            HorizontalDivider(thickness = 0.5.dp, color = SoftLine)
+            // Scrolls when there are many schools, so the add button stays reachable
+            Column(Modifier.heightIn(max = 192.dp).verticalScroll(rememberScrollState())) {
+                names.forEach { item ->
+                    T(item, Modifier.fillMaxWidth().clickable { choose(item) }.padding(14.dp))
+                }
+            }
+            if (adding) {
+                val requester = remember { FocusRequester() }
+                LaunchedEffect(Unit) { requester.requestFocus() }
+                BasicTextField(
+                    name, { name = it },
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
+                        .background(Color(0xFF141414)).padding(12.dp).focusRequester(requester),
+                    singleLine = true,
+                    textStyle = TextStyle(color = Ink, fontFamily = Vazir, fontSize = 15.sp),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { add() }),
+                    cursorBrush = SolidColor(Accent)
+                )
+            }
+            if (name.isEmpty()) {
+                T(addLabel, Modifier.fillMaxWidth().clickable { adding = true }.padding(14.dp), color = Accent)
+            } else {
+                // In RTL the first button sits on the right
+                Row(Modifier.fillMaxWidth().padding(8.dp), Arrangement.spacedBy(10.dp)) {
+                    Pill("لغو", Modifier.weight(1f)) { endAdding() }
+                    Pill("ذخیره", Modifier.weight(1f), name.isNotBlank()) { add() }
+                }
             }
         }
     }
