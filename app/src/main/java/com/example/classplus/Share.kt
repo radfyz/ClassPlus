@@ -14,8 +14,8 @@ import androidx.core.content.res.ResourcesCompat
 import java.io.File
 
 // Draws the whole score list as one picture (right to left) and opens Android's share sheet.
-// Each row is a student name and the score as shown; national codes are never included.
-fun shareScores(context: Context, titles: List<String>, rows: List<Pair<String, String>>) {
+// Each row is a student (name or national code, as nameHeader says) and the score as shown.
+fun shareScores(context: Context, titles: List<String>, nameHeader: String, rows: List<Pair<String, String>>) {
     val width = 1080
     val margin = 40f
     val line = 64f
@@ -50,7 +50,7 @@ fun shareScores(context: Context, titles: List<String>, rows: List<Pair<String, 
     for (i in 0..rows.size) {
         val y = top + i * row
         if (i == 0 || i % 2 == 0) canvas.drawRect(left, y, right, y + row, fill)
-        val (name, score) = if (i == 0) "نام و نام خانوادگی" to "نمره" else rows[i - 1]
+        val (name, score) = if (i == 0) nameHeader to "نمره" else rows[i - 1]
         write(if (i == 0) "ردیف" else faNumber(i), (numberStart + right) / 2, y + row / 2, right - numberStart - 16f, 32f)
         write(name, (nameStart + numberStart) / 2, y + row / 2, numberStart - nameStart - 24f, 34f)
         write(score, (left + nameStart) / 2, y + row / 2, nameStart - left - 16f, 34f)

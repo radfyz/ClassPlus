@@ -345,10 +345,12 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
                 else shareScores(context,
                     listOf(heading, listOf(exam.title, exam.subject).filter { it.isNotEmpty() }.joinToString(" - "),
                         "${exam.date}  |  نمره از ${format(exam.max)}"),
+                    if (showCode) "کد ملی" else "نام و نام خانوادگی",
                     // Every student, in the chosen order, whatever the search box shows
                     list.map { s ->
                         val v = scores[s.code] ?: ""
-                        "${s.first} ${s.last}" to if (v == ABSENT) "غایب" else if (v.isEmpty()) "-" else show(v)
+                        // Same as the screen: the national code takes the place of the name
+                        (if (showCode && s.code.isNotBlank()) s.code else "${s.first} ${s.last}") to if (v == ABSENT) "غایب" else if (v.isEmpty()) "-" else show(v)
                     })
             }
             if (exists) TrashButton { ask = "delete" }
