@@ -118,7 +118,7 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, close: (
         PageHeader("حضور و غیاب", selection, history)
         if (ready) {
             Spacer(Modifier.height(8.dp))
-            SearchBox(query, { query = it }, "جستجوی نام یا نام خانوادگی")
+            SearchBox(query, "جستجوی نام یا نام خانوادگی") { query = it }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             // In RTL the first button is on the right: previous day

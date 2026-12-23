@@ -197,8 +197,10 @@ fun Schedule(drafts: MutableMap<String, ClassList>, history: History, close: () 
     var year by remember { mutableStateOf(currentSchoolYear()) }
     var subjects by remember { mutableStateOf(0) }
     var bellsOpen by remember { mutableStateOf(false) }
+    var allSchools by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        PageHeader("برنامهٔ هفتگی", selection, history, editable = true)
+        if (allSchools) T("برنامهٔ هفتگی · همهٔ مدارس", Modifier.padding(16.dp), 19)
+        else PageHeader("برنامهٔ هفتگی", selection, history, editable = true)
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton({ year-- }) { T("▶", color = Accent) }
             Box(Modifier.weight(1f), Alignment.Center) { T("سال تحصیلی $year تا ${year + 1}") }
@@ -206,19 +208,57 @@ fun Schedule(drafts: MutableMap<String, ClassList>, history: History, close: () 
         }
         val school = selection.school
         val className = selection.className
-        if (school.isNotEmpty() && className.isNotEmpty()) key(year, school, className, subjects) {
+        if (!allSchools && school.isNotEmpty() && className.isNotEmpty()) key(year, school, className, subjects) {
             SubjectButton(year, school, className) { subjects++ }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (school.isEmpty()) Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
+            if (allSchools) AllSchoolsTimetable(year, selection.schools)
+            else if (school.isEmpty()) Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
                 T("ابتدا مدرسه را انتخاب کنید", color = Accent)
             } else key(year, school, subjects) { Timetable(year, school, selection.classes, history) }
         }
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill("ساعت زنگ‌ها", Modifier.weight(1f), enabled = school.isNotEmpty()) { bellsOpen = true }
+            if (!allSchools) Pill("ساعت زنگ‌ها", Modifier.weight(1f), enabled = school.isNotEmpty()) { bellsOpen = true }
+            Pill(if (allSchools) "یک مدرسه" else "همهٔ مدارس", Modifier.weight(1f),
+                enabled = selection.schools.isNotEmpty()) { allSchools = !allSchools }
             Pill("بستن", Modifier.weight(1f), onClick = close)
         }
         if (bellsOpen && school.isNotEmpty()) Bells(year, school) { bellsOpen = false }
+    }
+}
+
+// The same table holding every school's lessons, for viewing only
+@Composable
+private fun AllSchoolsTimetable(year: Int, schools: List<String>) {
+    val context = LocalContext.current
+    val weeks = remember(year, schools) { schools.map { it to loadWeek(context, weekKey(year, it)) } }
+    val columns = weeks.maxOfOrNull { (_, week) -> Days.indices.maxOf { periodCount(week, it) } } ?: DEFAULT_PERIODS
+
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
+        Row(Modifier.height(40.dp)) {
+            Cell(1.3f) { T("روز", size = 12, color = Accent) }
+            for (i in 1..columns) Cell(1f) { T("زنگ $i", size = 11, color = Accent) }
+        }
+        Days.forEachIndexed { day, name ->
+            // A row grows when two schools use the same period
+            Row(Modifier.height(IntrinsicSize.Min).heightIn(min = 58.dp)) {
+                Cell(1.3f) { T(name, size = 12) }
+                for (i in 0 until columns) Cell(1f) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        weeks.forEach { (school, week) ->
+                            val className = if (i < periodCount(week, day)) week.optString("c${day}_$i") else ""
+                            if (className.isNotEmpty()) {
+                                val subject = week.optString("s${day}_$i")
+                                    .ifEmpty { loadSubject(context, year, school, className) }
+                                T(className, size = 11)
+                                if (subject.isNotEmpty()) T(subject, size = 9, color = Accent)
+                                T(school, size = 9, color = Accent)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

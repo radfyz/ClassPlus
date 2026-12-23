@@ -384,8 +384,8 @@ private fun RoundButton(arrow: String, enabled: Boolean, onClick: () -> Unit) =
 
 // Rounded, thin-bordered search field with a magnifier at its start
 @Composable
-internal fun SearchBox(query: String, change: (String) -> Unit,
-                       hint: String = "جستجوی نمره، نام یا نام خانوادگی") {
+internal fun SearchBox(query: String, hint: String = "جستجوی نمره، نام یا نام خانوادگی",
+                       change: (String) -> Unit) {
     val shape = RoundedCornerShape(14.dp)
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(42.dp)
             .background(Color(0xFF1C1C1C), shape).border(1.dp, Color(0xFF444444), shape)
