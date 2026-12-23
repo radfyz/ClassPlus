@@ -556,11 +556,15 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
         AlertDialog(
             onDismissRequest = { imported = null },
             text = {
-                Column {
-                    T("این کلاس از قبل لیست دارد.")
-                    Spacer(Modifier.height(8.dp))
-                    TextButton({ imported = null; addImported(found, true) }) { T("جایگزین لیست فعلی شود") }
-                    TextButton({ imported = null; addImported(found, false) }) { T("به لیست فعلی اضافه شود") }
+                // Right to left, so all three lines start at the right edge
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.Start) {
+                        T("این کلاس از قبل لیست دارد.")
+                        Spacer(Modifier.height(8.dp))
+                        val flush = PaddingValues(0.dp)
+                        TextButton({ imported = null; addImported(found, true) }, contentPadding = flush) { T("جایگزین لیست فعلی شود") }
+                        TextButton({ imported = null; addImported(found, false) }, contentPadding = flush) { T("به لیست فعلی اضافه شود") }
+                    }
                 }
             },
             confirmButton = { CancelButton { imported = null } }
