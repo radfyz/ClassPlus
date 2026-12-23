@@ -83,7 +83,7 @@ internal class CellLine(val text: String, val soft: Boolean)
 // Draws the weekly timetable right to left: days are rows, the day names on the right.
 // cells[day][period] holds the lines of that cell, empty when there is no lesson.
 internal fun shareTimetable(context: Context, titles: List<String>, days: List<String>,
-                            cells: List<List<List<CellLine>>>, dark: Boolean) {
+                            cells: List<List<List<CellLine>>>, dark: Boolean, shadeEmpty: Boolean = false) {
     val colors = palette(dark)
     val columns = cells.maxOf { it.size }
     val margin = 40f
@@ -131,6 +131,9 @@ internal fun shareTimetable(context: Context, titles: List<String>, days: List<S
         canvas.drawLine(left, y, right, y, rule)
         write(days[day], dayStart + dayWidth / 2, y + height / 2, dayWidth - 16f, 32f)
         periods.forEachIndexed { i, lines ->
+            if (shadeEmpty && lines.isEmpty()) canvas.drawRect(
+                dayStart - (i + 1) * cell, y, dayStart - i * cell, y + height,
+                Paint().apply { color = if (dark) Color.rgb(48, 48, 48) else Color.rgb(215, 215, 215) })
             val start = y + (height - lines.size * textLine) / 2
             lines.forEachIndexed { j, l ->
                 write(l.text, dayStart - (i + 0.5f) * cell, start + (j + 0.5f) * textLine, cell - 12f,

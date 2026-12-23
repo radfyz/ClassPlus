@@ -1,5 +1,6 @@
 package com.example.classplus
 
+import androidx.compose.ui.graphics.Color
 import android.content.Context
 import android.icu.util.ULocale
 import androidx.compose.foundation.clickable
@@ -295,7 +296,7 @@ private fun shareWeek(context: Context, year: Int, schools: List<String>, all: B
     shareTimetable(context,
         listOf("برنامهٔ هفتگی · " + if (all) "همهٔ مدارس" else shortSchool(schools.first()),
             "سال تحصیلی ${faNumber(shownYear(year))} تا ${faNumber(shownYear(year) + 1)}"),
-        Days, cells, dark)
+        Days, cells, dark, shadeEmpty = all)
 }
 
 // The same table holding every school's lessons, for viewing only
@@ -315,7 +316,12 @@ private fun AllSchoolsTimetable(year: Int, schools: List<String>, schoolFirst: B
             // A row grows when two schools use the same period
             Row(Modifier.height(IntrinsicSize.Min).heightIn(min = 58.dp)) {
                 Cell(1.3f) { T(name, size = 12) }
-                for (i in 0 until columns) Cell(1f) {
+                for (i in 0 until columns) {
+                  // A period with no class in any school is shaded
+                  val empty = weeks.all { (_, week) ->
+                      i >= periodCount(week, day) || week.optString("c${day}_$i").isEmpty()
+                  }
+                  Cell(1f, if (empty) Color(0xFF2C2C2A) else Color.Transparent) {
                     // Long school names wrap, so every line is centred
                     ProvideTextStyle(TextStyle(textAlign = TextAlign.Center)) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -331,6 +337,7 @@ private fun AllSchoolsTimetable(year: Int, schools: List<String>, schoolFirst: B
                             }
                         }
                     }
+                  }
                 }
             }
         }

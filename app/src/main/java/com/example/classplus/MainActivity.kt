@@ -532,19 +532,39 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
     val locked = current?.locked ?: true
     fun setLocked(value: Boolean) { current?.locked = value }
 
+    // Puts the file's students in the list; nothing is saved until the tick is pressed
+    fun addImported(found: List<Student>, replace: Boolean) {
+        if (replace) rows.clear()
+        val codes = rows.map { it.code }.toSet()
+        val new = found.filter { it.code.isBlank() || it.code !in codes }
+        rows.removeAll { it.isBlank }
+        rows.addAll(new)
+        setLocked(false)
+        tab = 0
+        toast("${faNumber(new.size)} دانش‌آموز ${if (replace) "جایگزین" else "اضافه"} شد. بررسی کنید و ثبت را بزنید.")
+    }
+    // The students of a file waiting for the choice between replacing and adding
+    var imported by remember(school, className) { mutableStateOf<List<Student>?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         val found = runCatching { importXlsx(context, uri) }.getOrNull()
         if (found.isNullOrEmpty()) toast("فایل خوانده نشد یا داده‌ای نداشت.")
-        else {
-            val codes = rows.map { it.code }.toSet()
-            val new = found.filter { it.code.isBlank() || it.code !in codes }
-            rows.removeAll { it.isBlank }
-            rows.addAll(new)
-            setLocked(false)
-            tab = 0
-            toast("${faNumber(new.size)} دانش‌آموز اضافه شد. بررسی کنید و ثبت را بزنید.")
-        }
+        else if (rows.all { it.isBlank }) addImported(found, false)
+        else imported = found
+    }
+    imported?.let { found ->
+        AlertDialog(
+            onDismissRequest = { imported = null },
+            text = {
+                Column {
+                    T("این کلاس از قبل لیست دارد.")
+                    Spacer(Modifier.height(8.dp))
+                    TextButton({ imported = null; addImported(found, true) }) { T("جایگزین لیست فعلی شود") }
+                    TextButton({ imported = null; addImported(found, false) }) { T("به لیست فعلی اضافه شود") }
+                }
+            },
+            confirmButton = { CancelButton { imported = null } }
+        )
     }
 
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -722,8 +742,8 @@ internal fun PickerBox(names: List<String>, selected: String, title: String, add
 }
 
 @Composable
-internal fun RowScope.Cell(weight: Float, content: @Composable () -> Unit) =
-    Box(Modifier.weight(weight).fillMaxHeight().border(0.5.dp, SoftLine).padding(2.dp), Alignment.Center) { content() }
+internal fun RowScope.Cell(weight: Float, fill: Color = Color.Transparent, content: @Composable () -> Unit) =
+    Box(Modifier.weight(weight).fillMaxHeight().background(fill).border(0.5.dp, SoftLine).padding(2.dp), Alignment.Center) { content() }
 
 @Composable
 private fun Input(value: String, locked: Boolean, type: KeyboardType = KeyboardType.Text, change: (String) -> Unit) =
