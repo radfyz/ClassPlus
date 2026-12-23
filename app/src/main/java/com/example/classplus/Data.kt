@@ -86,20 +86,47 @@ fun importXlsx(c: Context, uri: Uri): List<Student> {
     var code = -1
     var first = -1
     var last = -1
-    val header = rows.indexOfFirst { r -> r.values.any { "خانوادگی" in norm(it) || "ملی" in norm(it) } }
+    val header = rows.indexOfFirst { r -> r.values.any { "خانوادگی" in norm(it) || "فامیل" in norm(it) || "ملی" in norm(it) } }
     if (header >= 0) rows[header].forEach { (i, v) ->
         val h = norm(v)
         when {
             "ملی" in h -> code = i
-            "خانوادگی" in h -> last = i
+            "خانوادگی" in h || "فامیل" in h -> last = i
             h == "نام" -> first = i
             "نام" in h && "پدر" !in h && first < 0 -> first = i
         }
-    } else {
-        // no header: exactly three columns in this order
-        code = 0; first = 1; last = 2
     }
-    return rows.drop(header + 1).map {
+
+    // Columns the header did not name are recognised by their content
+    var data = rows.drop(header + 1)
+    val columns = data.flatMap { it.keys }.distinct().sorted()
+    fun mostly(i: Int, test: (String) -> Boolean): Boolean {
+        val values = data.mapNotNull { it[i]?.trim()?.takeIf(String::isNotEmpty) }
+        return values.isNotEmpty() && values.count(test) * 2 > values.size
+    }
+    if (code < 0) code = columns.firstOrNull { i ->
+        mostly(i) { v -> cleanCode(v).let { it.length == 10 && it.all(Char::isDigit) } }
+    } ?: -1
+    if (first < 0 || last < 0) {
+        val names = columns.filter { i ->
+            i != code && i != first && i != last &&
+                "پدر" !in norm(rows.getOrNull(header)?.get(i) ?: "") &&
+                mostly(i) { v -> v.any(Char::isLetter) }
+        }
+        if (first < 0 && last < 0 && names.size >= 2) {
+            // Code after the names means the columns are in reverse order: last, first, code
+            val reversed = code > names[1]
+            first = names[if (reversed) 1 else 0]
+            last = names[if (reversed) 0 else 1]
+        } else if (first < 0) first = names.firstOrNull() ?: -1
+        else if (last < 0) last = names.firstOrNull() ?: -1
+    }
+    // An unrecognised title row has text where the code should be
+    if (header < 0) data.firstOrNull()?.get(code)?.let { v ->
+        if (v.isNotBlank() && v.none(Char::isDigit)) data = data.drop(1)
+    }
+
+    return data.map {
         Student(cleanCode(it[code] ?: ""), norm(it[first] ?: ""), norm(it[last] ?: ""))
     }.filterNot { it.isBlank }
 }

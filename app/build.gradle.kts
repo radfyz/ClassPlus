@@ -19,8 +19,8 @@ android {
         //   MINOR: new features that keep everything working as before
         //   PATCH: bug fixes only
         // versionCode must always go up; it is MAJOR*10000 + MINOR*100 + PATCH (1.3.0 -> 10300).
-        versionCode = 10000
-        versionName = "1.0.0"
+        versionCode = 10001
+        versionName = "1.0.1"
     }
 
     buildTypes {
