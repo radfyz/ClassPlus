@@ -465,7 +465,7 @@ internal fun PickerBox(names: List<String>, selected: String, title: String, add
 
     renaming?.let { item -> NameDialog(item, { renaming = null }) { onRename(item, it) } }
     deleting?.let { item ->
-        ConfirmDialog("«$item» با همه‌ی لیست‌ها و نمره‌هایش حذف شود؟", { deleting = null }) { onDelete(item) }
+        ConfirmDialog("«$item» با همهٔ لیست‌ها و نمره‌هایش حذف شود؟", { deleting = null }) { onDelete(item) }
     }
 
     fun endAdding() { adding = false; name = ""; focus.clearFocus() }

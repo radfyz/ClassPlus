@@ -293,10 +293,8 @@ private fun ScoreSheet(heading: String, chosenSort: Sort, setSort: (Sort) -> Uni
                 Row(Modifier.height(52.dp)) {
                     Cell(0.5f) { T(faNumber(i + 1)) }
                     Cell(2f) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            T("${s.first} ${s.last}", size = 13)
-                            if (showCode) T(s.code, size = 11, color = Accent)
-                        }
+                        // The national code takes the place of the name; a student without one keeps the name
+                        T(if (showCode && s.code.isNotBlank()) s.code else "${s.first} ${s.last}", size = 13)
                     }
                     Cell(1f) {
                         if (absent) T("غایب", color = Accent)

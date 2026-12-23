@@ -337,7 +337,7 @@ private fun Bells(year: Int, school: String, close: () -> Unit) {
                 val len = latinDigits(length).toIntOrNull()
                 val gap = latinDigits(pause).toIntOrNull()
                 val valid = start != null && len != null && len in 1..240 && gap != null && gap in 0..120
-                Pill("محاسبه همه زنگ‌ها", Modifier.fillMaxWidth().padding(vertical = 8.dp), enabled = valid) {
+                Pill("محاسبهٔ همهٔ زنگ‌ها", Modifier.fillMaxWidth().padding(vertical = 8.dp), enabled = valid) {
                     store(List(MAX_PERIODS) { val s = start!! + it * (len!! + gap!!); s to s + len })
                 }
                 bells.forEachIndexed { i, (s, e) ->
