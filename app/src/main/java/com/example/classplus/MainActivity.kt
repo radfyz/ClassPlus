@@ -299,6 +299,12 @@ fun App(resumes: Int) {
                 icon = { GradeIcon() }, label = { T("دفتر نمره") }, selected = false,
                 onClick = { page = "grades" }
             )
+            var report by remember { mutableStateOf(false) }
+            if (report) ClassReport { report = false }
+            NavigationDrawerItem(
+                icon = { GradeIcon() }, label = { T("گزارش کلاس") }, selected = false,
+                onClick = { report = true }
+            )
             HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), 0.5.dp, SoftLine)
             T("موارد اخیر", Modifier.padding(horizontal = 28.dp, vertical = 4.dp), 12, Accent)
             RecentList(Modifier.weight(1f)) { recent ->
