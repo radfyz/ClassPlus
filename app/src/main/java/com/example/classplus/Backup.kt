@@ -137,6 +137,7 @@ fun rememberBackupActions(): BackupActions {
                 val text = backupText(context)
                 withContext(Dispatchers.IO) { writeZip(context, uri, text, withPhotos) }
             }.isSuccess
+            if (done) ClassDb.get(context).dao().put(Setting("lastBackup", todayDate()))
             toast(if (done) "پشتیبان ذخیره شد." else "ذخیرهٔ پشتیبان انجام نشد.")
         }
     }

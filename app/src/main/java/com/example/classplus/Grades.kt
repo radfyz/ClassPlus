@@ -22,6 +22,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.geometry.Offset
@@ -182,7 +184,7 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoste
                                 T(listOf(e.title, e.subject).filter { it.isNotEmpty() }.joinToString(" - "))
                                 T("${showDate(e.date)}  |  از ${format(e.max)}", size = 12, color = Accent)
                             }
-                            TextButton({ stats = e }) { T("آمار", size = 13) }
+                            IconButton({ stats = e }) { StatsIcon() }
                             EditButton { changing = e }
                             TrashButton { deleting = e }
                         }
@@ -527,5 +529,17 @@ private fun StudentGrades(heading: String, s: Student, exams: List<Exam>, close:
             }
         }
         Row(Modifier.fillMaxWidth().padding(12.dp)) { Pill("بستن", Modifier.weight(1f), onClick = close) }
+    }
+}
+
+// Three bars on a base line
+@Composable
+private fun StatsIcon() = Canvas(Modifier.size(22.dp).semantics { contentDescription = "آمار" }) {
+    val u = size.width / 24f
+    fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
+        drawLine(Accent, Offset(x1 * u, y1 * u), Offset(x2 * u, y2 * u), 2f * u, StrokeCap.Round)
+    line(3f, 21f, 21f, 21f)
+    listOf(5f to 13f, 10.5f to 4f, 16f to 9f).forEach { (x, top) ->
+        line(x, 21f, x, top); line(x, top, x + 3f, top); line(x + 3f, top, x + 3f, 21f)
     }
 }

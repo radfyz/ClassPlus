@@ -328,6 +328,19 @@ fun App(resumes: Int) {
                 T("‎Class+‎", Modifier.weight(1f).wrapContentWidth(), 20)
                 var menu by remember { mutableStateOf(false) }
                 var settings by rememberSaveable { mutableStateOf(false) }
+                var help by remember { mutableStateOf(false) }
+                var about by remember { mutableStateOf(false) }
+                // Kept outside the menu, so it is still there when the file window returns
+                val backup = rememberBackupActions()
+                if (help) InfoDialog("راهنما", listOf(
+                    "دفتر نمره: روی اسم دانش‌آموز بزنید تا بارم‌زنی، دوربین و گالری باز شود.",
+                    "بارم‌ها: نگه داشتن دکمه آن را ویرایش می‌کند.",
+                    "بارم واردشده: با یک لمس حذف می‌شود.",
+                    "جمع بارم: برای کپی، روی آن نگه دارید.",
+                    "آمار: آیکون نمودار کنار هر آزمون.",
+                    "پیشرفت: برگهٔ «دانش‌آموزان»، سپس نام دانش‌آموز.")) { help = false }
+                if (about) InfoDialog("دربارهٔ برنامه", listOf("ClassPlus",
+                    "نسخه: " + context.packageManager.getPackageInfo(context.packageName, 0).versionName)) { about = false }
                 Box {
                     TextButton({ menu = true }) { T("⋮", size = 24) }
                     // As on a 720 x 1600 screenshot: a fixed width; the height grows with the items up to a maximum
@@ -335,6 +348,16 @@ fun App(resumes: Int) {
                     DropdownMenu(menu, { menu = false },
                         Modifier.width((screen.screenWidthDp * 0.535f).dp).heightIn(max = (screen.screenHeightDp * 0.53f).dp)) {
                         // New items go above this one; settings stays at the bottom
+                        val last = ClassDb.get(context).dao().setting("lastBackup")
+                        DropdownMenuItem(text = {
+                            Column {
+                                T("تهیهٔ پشتیبان")
+                                T("آخرین: " + (last?.let { showDate(it) } ?: "هنوز گرفته نشده"), size = 11, color = Accent)
+                            }
+                        }, onClick = { menu = false; backup.save() })
+                        DropdownMenuItem(text = { T("بازیابی پشتیبان") }, onClick = { menu = false; backup.load() })
+                        DropdownMenuItem(text = { T("راهنما") }, onClick = { menu = false; help = true })
+                        DropdownMenuItem(text = { T("دربارهٔ برنامه") }, onClick = { menu = false; about = true })
                         Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), Alignment.CenterEnd) {
                             SettingsButton { menu = false; settings = true }
                         }
@@ -345,6 +368,13 @@ fun App(resumes: Int) {
         }
     }
 }
+
+@Composable
+private fun InfoDialog(title: String, lines: List<String>, close: () -> Unit) = AlertDialog(
+    onDismissRequest = close,
+    title = { T(title, size = 17) },
+    text = { Column { lines.forEach { T(it, Modifier.padding(vertical = 4.dp)) } } },
+    confirmButton = { TextButton(close) { T("بستن") } })
 
 // A white gear in an orange circle
 @Composable
@@ -368,7 +398,6 @@ private fun SettingsButton(onClick: () -> Unit) {
 @Composable
 private fun SettingsDialog(close: () -> Unit) {
     val context = LocalContext.current
-    val backup = rememberBackupActions()
     var photoList by remember { mutableStateOf(false) }
     if (photoList) ExamPhotosDialog { photoList = false }
     AlertDialog(
@@ -385,9 +414,6 @@ private fun SettingsDialog(close: () -> Unit) {
                     }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp), 0.5.dp, SoftLine)
-                T("پشتیبان (گوشی یا گوگل‌درایو)", size = 13, color = Accent)
-                TextButton(backup.save) { T("تهیهٔ پشتیبان") }
-                TextButton(backup.load) { T("بازیابی پشتیبان") }
                 TextButton({ photoList = true }) { T("حذف عکس‌های یک آزمون") }
             }
         },
