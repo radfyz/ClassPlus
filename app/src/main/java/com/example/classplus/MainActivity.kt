@@ -57,11 +57,11 @@ import kotlinx.coroutines.launch
 
 internal val Vazir = FontFamily(Font(R.font.vazirmatn_text))
 private val Numbers = FontFamily(Font(R.font.vazirmatn_numeric))
-internal val ButtonFill = Color(0xFF313131)
-internal val Ink = Color(0xFFF5F5F5)
+internal val ButtonFill = Color(0xFF2C2C2A)
+internal val Ink = Color(0xFFF0EFEB)
 internal val Accent = Color(0xFF9E9E9E)   // pale grey, no pink
 internal val SoftLine = Color(0x24FFFFFF)
-private val PageBg = Color(0xFF20201E)   // background of the right-menu pages
+private val PageBg = Color(0xFF151515)   // background of the right-menu pages
 
 // Letters are Vazir Regular; every run of digits gets the bold number font
 private fun styled(s: String) = buildAnnotatedString {
@@ -93,8 +93,9 @@ class MainActivity : ComponentActivity() {
         migrateSubjects(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
-                primary = Accent, background = Color.Black, surface = Color.Black,
-                surfaceContainerLow = Color(0xFF141414), onSurface = Ink, onBackground = Ink)) {
+                primary = Accent, background = PageBg, surface = PageBg,
+                surfaceContainerHigh = Color(0xFF20201E),
+                surfaceContainerLow = Color(0xFF1A1A18), onSurface = Ink, onBackground = Ink)) {
                 CompositionLocalProvider(
                     LocalLayoutDirection provides LayoutDirection.Rtl,
                     LocalTextStyle provides TextStyle(fontFamily = Vazir)
@@ -161,17 +162,17 @@ private fun GridIcon(tick: Boolean, color: Color = Ink) = Canvas(Modifier.size(2
 // The pages of the right menu as icon-only tabs: a rounded bar with the open page raised out of it
 @Composable
 private fun PageTabs(page: String, open: (String) -> Unit) {
-    val outline = Color(0xFF4A4A4A)
+    val outline = Color(0xFF333331)
     val shape = RoundedCornerShape(12.dp)
     Box(Modifier.fillMaxWidth().padding(top = 8.dp), Alignment.Center) {
-        Row(Modifier.background(Color(0xFF2A2A2A), shape).border(1.dp, outline, shape)) {
+        Row(Modifier.background(Color(0xFF1A1A18), shape).border(1.dp, outline, shape)) {
             listOf("schedule" to "برنامهٔ هفتگی", "plan" to "طرح درس", "roster" to "لیست کلاسی",
                 "attendance" to "حضور و غیاب", "grades" to "دفتر نمره").forEach { (id, title) ->
                 val selected = page == id
                 val tint = if (selected) Ink else Accent
                 Box(
                     Modifier.size(width = 64.dp, height = 44.dp)
-                        .then(if (selected) Modifier.background(Color(0xFF141414), shape).border(1.dp, outline, shape) else Modifier)
+                        .then(if (selected) Modifier.background(ButtonFill, shape).border(1.dp, outline, shape) else Modifier)
                         .clip(shape)
                         .selectable(selected, role = Role.Tab) { if (!selected) open(id) }
                         // The name is only read out by screen readers
@@ -515,7 +516,7 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
                 }) { T("باز کردن فایل اکسل", size = 17, color = Accent) }
             }
         } else {
-            Row(Modifier.padding(horizontal = 8.dp).padding(top = 12.dp).height(44.dp).background(Color(0xFF141414))) {
+            Row(Modifier.padding(horizontal = 8.dp).padding(top = 12.dp).height(44.dp).background(Color(0xFF1A1A18))) {
                 Cell(0.6f) { T("ردیف", size = 13) }
                 Cell(1.5f) { T("کد ملی", size = 13) }
                 Cell(1f) { T("نام", size = 13) }
@@ -635,7 +636,7 @@ internal fun PickerBox(names: List<String>, selected: String, title: String, add
                     BasicTextField(
                         name, { name = it },
                         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
-                            .background(Color(0xFF141414)).padding(12.dp).focusRequester(requester),
+                            .background(Color(0xFF1A1A18)).padding(12.dp).focusRequester(requester),
                         singleLine = true,
                         textStyle = TextStyle(color = Ink, fontFamily = Vazir, fontSize = 15.sp),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),

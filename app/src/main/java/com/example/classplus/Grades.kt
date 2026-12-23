@@ -456,7 +456,7 @@ internal fun SearchBox(query: String, hint: String = "جستجوی نمره، ن
                        change: (String) -> Unit) {
     val shape = RoundedCornerShape(14.dp)
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(42.dp)
-            .background(Color(0xFF1C1C1C), shape).border(1.dp, Color(0xFF444444), shape)
+            .background(Color(0xFF1A1A18), shape).border(1.dp, Color(0xFF333331), shape)
             .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Canvas(Modifier.size(20.dp)) {
             val w = 2.dp.toPx()
