@@ -198,6 +198,7 @@ fun Schedule(drafts: MutableMap<String, ClassList>, history: History, close: () 
     var subjects by remember { mutableStateOf(0) }
     var bellsOpen by remember { mutableStateOf(false) }
     var allSchools by remember { mutableStateOf(false) }
+    LaunchedEffect(selection.school) { addRecent(context, Recent("schedule", selection.school)) }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         if (allSchools) T("برنامهٔ هفتگی · همهٔ مدارس", Modifier.padding(16.dp), 19)
         else PageHeader("برنامهٔ هفتگی", selection, history, editable = true)

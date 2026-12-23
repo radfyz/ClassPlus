@@ -70,6 +70,7 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, close: (
     val students = remember(school, className, history.version) {
         if (ready) openClass(context, studentsKey(school, className)) else emptyList()
     }
+    LaunchedEffect(school, className) { addRecent(context, Recent("attendance", school, className)) }
     val storeKey = "attendance:$school\u001F$className"
     // Each class starts from its latest session
     var picked by remember(storeKey) { mutableStateOf(0) }

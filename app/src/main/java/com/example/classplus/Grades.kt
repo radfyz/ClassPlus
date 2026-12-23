@@ -68,7 +68,8 @@ private fun format(n: Double) = show(String.format(Locale.US, "%.2f", n).trimEnd
 private fun today() = SimpleDateFormat("yyyy/MM/dd", ULocale("fa_IR@calendar=persian")).format(Date())
 
 @Composable
-fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoster: () -> Unit, close: () -> Unit) {
+fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoster: () -> Unit,
+              target: Recent?, targetShown: () -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     val selection = remember { Selection(context, drafts, history) }
     var renaming by remember { mutableStateOf<Exam?>(null) }
@@ -85,8 +86,21 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoste
     var exams by remember(school, className, history.version) { mutableStateOf(if (ready) loadExams(context, examsKey) else emptyList()) }
     var tab by remember { mutableStateOf(0) }
     var creating by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<Exam?>(null) }
-    var student by remember { mutableStateOf<Student?>(null) }
+    var editing by remember { mutableStateOf(exams.find { target?.page == "exam" && it.id == target.exam }) }
+    var student by remember { mutableStateOf(students.find { target?.page == "student" && it.code == target.code }) }
+
+    // The list counts as opened only when it is what the page shows first
+    LaunchedEffect(school, className) {
+        if (editing == null && student == null) addRecent(context, Recent("grades", school, className))
+    }
+    LaunchedEffect(editing?.id, student?.code) {
+        // A new exam is listed once it is saved
+        editing?.let { e ->
+            if (exams.any { it.id == e.id }) addRecent(context, Recent("exam", school, className, exam = e.id))
+        }
+        student?.let { addRecent(context, Recent("student", school, className, code = it.code)) }
+        targetShown()
+    }
 
     fun store(list: List<Exam>) {
         exams = list
@@ -120,6 +134,7 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoste
                 exams = if (exams.any { it.id == saved.id }) exams.map { if (it.id == saved.id) saved else it }
                         else exams + saved
                 saveExams(context, examsKey, exams)
+                addRecent(context, Recent("exam", school, className, exam = saved.id))
                 editing = null
             },
             delete = {

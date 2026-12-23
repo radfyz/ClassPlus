@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -94,8 +95,10 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-internal fun T(text: String, modifier: Modifier = Modifier, size: Int = 15, color: Color = Color.Unspecified) =
-    Text(styled(text), modifier, color = color, fontSize = size.sp, fontFamily = Vazir)
+internal fun T(text: String, modifier: Modifier = Modifier, size: Int = 15, color: Color = Color.Unspecified,
+               lines: Int = Int.MAX_VALUE) =
+    Text(styled(text), modifier, color = color, fontSize = size.sp, fontFamily = Vazir,
+        maxLines = lines, overflow = TextOverflow.Ellipsis)
 
 // Two lines: long on top, shorter below, both ending at the right (not mirrored in RTL)
 @Composable
@@ -154,6 +157,8 @@ fun App(resumes: Int) {
     // The page to go back to when the class list was opened from a link
     var rosterBack by remember { mutableStateOf("") }
     fun leaveRoster() { page = rosterBack; rosterBack = "" }
+    // The exam or student to show when the gradebook is opened from the recent list
+    var target by remember { mutableStateOf<Recent?>(null) }
     // Unsaved edits of each class stay here while the app is running
     val drafts = remember { mutableMapOf<String, ClassList>() }
     val history = remember { History() }
@@ -174,7 +179,8 @@ fun App(resumes: Int) {
         when (page) {
             "schedule" -> Schedule(drafts, history) { page = "" }
             "roster" -> Roster(drafts, history) { leaveRoster() }
-            "grades" -> Gradebook(drafts, history, { rosterBack = "grades"; page = "roster" }) { page = "" }
+            "grades" -> Gradebook(drafts, history, { rosterBack = "grades"; page = "roster" },
+                target, { target = null }) { page = "" }
             else -> Attendance(drafts, history) { page = "" }
         }
         return
@@ -202,6 +208,21 @@ fun App(resumes: Int) {
                 icon = { GridIcon(true) }, label = { T("حضور و غیاب") }, selected = false,
                 onClick = { page = "attendance" }
             )
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), 0.5.dp, SoftLine)
+            T("موارد اخیر", Modifier.padding(horizontal = 28.dp, vertical = 4.dp), 12, Accent)
+            RecentList(Modifier.weight(1f)) { recent ->
+                // The pages show the saved school and class, so choose the entry's first
+                if (recent.school.isNotEmpty()) {
+                    val editor = store(context).edit().putString("school", recent.school)
+                    if (recent.className.isNotEmpty())
+                        editor.putString("className:${recent.school}", recent.className)
+                    editor.apply()
+                }
+                rosterBack = ""
+                val grades = recent.page == "exam" || recent.page == "student"
+                target = if (grades) recent else null
+                page = if (grades) "grades" else recent.page
+            }
         }
     }) {
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -256,6 +277,7 @@ class Selection(private val context: Context, private val drafts: MutableMap<Str
         if (toSchool == fromSchool) renameInWeeks(context, fromSchool, from, to)
         else if (toSchool == null) renameInWeeks(context, fromSchool, from, null)
         if (toSchool != null) moveLogs(context, fromSchool, from, toSchool, to)
+        moveRecents(context, fromSchool, from, toSchool, to)
         val draft = drafts.remove(old)
         if (draft != null && new != null) drafts[new] = draft.also { it.key = new }
     }
@@ -275,6 +297,7 @@ class Selection(private val context: Context, private val drafts: MutableMap<Str
         moveSchoolSchedules(context, old, new)
         // Including the records of classes deleted earlier
         moveLogs(context, old, null, new, null)
+        moveRecents(context, old, "", new, "")
         move("classes:$old", "classes:$new")
         move("className:$old", "className:$new")
         schools = schools.map { if (it == old) new else it }
@@ -287,6 +310,7 @@ class Selection(private val context: Context, private val drafts: MutableMap<Str
         history.clear()
         loadNames(context, "classes:$item").forEach { moveClass(item, it, null, it) }
         moveSchoolSchedules(context, item, null)
+        moveRecents(context, item, "", null, "")
         move("classes:$item", null)
         move("className:$item", null)
         schools = schools - item
@@ -346,6 +370,7 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
     val selection = remember { Selection(context, drafts, history) }
     val school = selection.school
     val className = selection.className
+    LaunchedEffect(school, className) { addRecent(context, Recent("roster", school, className)) }
 
     val current = remember(school, className) {
         if (school.isEmpty() || className.isEmpty()) null
