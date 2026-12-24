@@ -812,8 +812,10 @@ internal fun PickerBox(names: List<String>, selected: String, title: String, add
 }
 
 @Composable
-internal fun RowScope.Cell(weight: Float, fill: Color = Color.Transparent, content: @Composable () -> Unit) =
-    Box(Modifier.weight(weight).fillMaxHeight().background(fill).border(0.5.dp, SoftLine).padding(2.dp), Alignment.Center) { content() }
+internal fun RowScope.Cell(weight: Float, fill: Color = Color.Transparent, modifier: Modifier = Modifier,
+                           content: @Composable () -> Unit) =
+    Box(Modifier.weight(weight).fillMaxHeight().background(fill).border(0.5.dp, SoftLine).then(modifier).padding(2.dp),
+        Alignment.Center) { content() }
 
 @Composable
 private fun Input(value: String, locked: Boolean, type: KeyboardType = KeyboardType.Text, change: (String) -> Unit) =

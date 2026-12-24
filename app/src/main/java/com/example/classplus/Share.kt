@@ -83,7 +83,8 @@ internal class CellLine(val text: String, val soft: Boolean)
 // Draws the weekly timetable right to left: days are rows, the day names on the right.
 // cells[day][period] holds the lines of that cell, empty when there is no lesson.
 internal fun shareTimetable(context: Context, titles: List<String>, days: List<String>,
-                            cells: List<List<List<CellLine>>>, dark: Boolean, shadeEmpty: Boolean = false) {
+                            cells: List<List<List<CellLine>>>, dark: Boolean, shadeEmpty: Boolean = false,
+                            fills: Map<Pair<Int, Int>, Int> = emptyMap(), legend: List<Pair<Int, String>> = emptyList()) {
     val colors = palette(dark)
     val columns = cells.maxOf { it.size }
     val margin = 40f
@@ -96,7 +97,8 @@ internal fun shareTimetable(context: Context, titles: List<String>, days: List<S
     val top = margin + titles.size * line + 24f
     val heights = cells.map { day -> maxOf(120f, (day.maxOfOrNull { it.size } ?: 0) * textLine + 28f) }
     val bottom = top + header + heights.sum()
-    val bitmap = Bitmap.createBitmap(width, (bottom + margin).toInt(), Bitmap.Config.RGB_565)
+    val legendHeight = if (legend.isEmpty()) 0f else 24f + legend.size * line
+    val bitmap = Bitmap.createBitmap(width, (bottom + legendHeight + margin).toInt(), Bitmap.Config.RGB_565)
     val canvas = Canvas(bitmap)
     canvas.drawColor(colors.page)
     val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -134,10 +136,13 @@ internal fun shareTimetable(context: Context, titles: List<String>, days: List<S
             if (shadeEmpty && lines.isEmpty()) canvas.drawRect(
                 dayStart - (i + 1) * cell, y, dayStart - i * cell, y + height,
                 Paint().apply { color = if (dark) Color.rgb(48, 48, 48) else Color.rgb(215, 215, 215) })
+            val marked = fills[day to i]
+            if (marked != null) canvas.drawRect(
+                dayStart - (i + 1) * cell, y, dayStart - i * cell, y + height, Paint().apply { color = marked })
             val start = y + (height - lines.size * textLine) / 2
             lines.forEachIndexed { j, l ->
                 write(l.text, dayStart - (i + 0.5f) * cell, start + (j + 0.5f) * textLine, cell - 12f,
-                    if (l.soft) 26f else 32f, if (l.soft) colors.soft else colors.ink)
+                    if (l.soft) 26f else 32f, if (l.soft && marked == null) colors.soft else colors.ink)
             }
         }
         y += height
@@ -146,6 +151,14 @@ internal fun shareTimetable(context: Context, titles: List<String>, days: List<S
     canvas.drawLine(left, bottom, right, bottom, rule)
     for (i in 0..columns) canvas.drawLine(left + i * cell, top, left + i * cell, bottom, rule)
     canvas.drawLine(right, top, right, bottom, rule)
+
+    // The meaning of each colour, under the table on the right
+    text.textAlign = Paint.Align.RIGHT
+    legend.forEachIndexed { i, (color, label) ->
+        val middle = bottom + 24f + i * line + line / 2
+        canvas.drawRect(right - 44f, middle - 22f, right, middle + 22f, Paint().apply { this.color = color })
+        write(label, right - 64f, middle, width - 2 * margin - 64f, 32f)
+    }
 
     send(context, bitmap, "schedule.png", "اشتراک‌گذاری برنامه")
 }

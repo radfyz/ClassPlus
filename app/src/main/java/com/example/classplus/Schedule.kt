@@ -293,10 +293,21 @@ private fun shareWeek(context: Context, year: Int, schools: List<String>, all: B
             }
         }
     }
+    // Highlights and their labels appear on the all-schools picture only
+    val marks = if (all) loadMarks(context, year) else null
+    val shown = marks?.cells.orEmpty().filterKeys { key ->
+        val (day, period) = key.split('_').map { it.toInt() }
+        day in Days.indices && period < columns
+    }
+    val fills = shown.entries.associate { (key, mark) ->
+        val (day, period) = key.split('_').map { it.toInt() }
+        (day to period) to markColor(mark, dark).toInt()
+    }
+    val legend = shown.values.distinct().sorted().map { markColor(it, dark).toInt() to marks!!.labels[it - 1] }
     shareTimetable(context,
         listOf("برنامهٔ هفتگی/ " + if (all) "همهٔ مدارس" else shortSchool(schools.first()),
             "سال تحصیلی ${faNumber(shownYear(year))} تا ${faNumber(shownYear(year) + 1)}"),
-        Days, cells, dark, shadeEmpty = all)
+        Days, cells, dark, shadeEmpty = all, fills = fills, legend = legend)
 }
 
 // The same table holding every school's lessons, for viewing only
@@ -306,6 +317,9 @@ private fun AllSchoolsTimetable(year: Int, schools: List<String>, schoolFirst: B
     val context = LocalContext.current
     val weeks = remember(year, schools) { schools.map { it to loadWeek(context, weekKey(year, it)) } }
     val columns = weeks.maxOfOrNull { (_, week) -> Days.indices.maxOf { periodCount(week, it) } } ?: DEFAULT_PERIODS
+    var marks by remember(year) { mutableStateOf(loadMarks(context, year)) }
+    var pen by remember { mutableStateOf(0) }
+    fun keep(new: Marks) { marks = new; saveMarks(context, year, new) }
 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
         Row(Modifier.height(40.dp)) {
@@ -321,7 +335,16 @@ private fun AllSchoolsTimetable(year: Int, schools: List<String>, schoolFirst: B
                   val empty = weeks.all { (_, week) ->
                       i >= periodCount(week, day) || week.optString("c${day}_$i").isEmpty()
                   }
-                  Cell(1f, if (empty) ButtonFill else Color.Transparent) {
+                  val key = markKey(day, i)
+                  val mark = marks.cells[key]
+                  val fill = when {
+                      mark != null -> Color(markColor(mark, !Look.light))
+                      empty -> ButtonFill
+                      else -> Color.Transparent
+                  }
+                  // Cells react only while a pen or the eraser is chosen
+                  val tap = if (pen == 0) Modifier else Modifier.clickable { keep(marks.tapped(key, pen)) }
+                  Cell(1f, fill, tap) {
                     // Long school names wrap, so every line is centred
                     ProvideTextStyle(TextStyle(textAlign = TextAlign.Center)) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -331,7 +354,7 @@ private fun AllSchoolsTimetable(year: Int, schools: List<String>, schoolFirst: B
                                     val subject = week.optString("s${day}_$i")
                                         .ifEmpty { loadSubject(context, year, school, className) }
                                     allSchoolsLines(className, subject, shortSchool(school), schoolFirst, schoolOnly).forEach { (text, small) ->
-                                        if (small) T(text, size = 9, color = Accent) else T(text, size = 11)
+                                        if (small) T(text, size = 9, color = if (mark == null) Accent else Ink) else T(text, size = 11)
                                     }
                                 }
                             }
@@ -343,6 +366,9 @@ private fun AllSchoolsTimetable(year: Int, schools: List<String>, schoolFirst: B
         }
         // Right under the table, within easy reach
         Spacer(Modifier.height(8.dp))
+        MarkBar(marks, pen, { pen = it }) { which, label ->
+            keep(marks.copy(labels = marks.labels.toMutableList().also { it[which - 1] = label }))
+        }
         options()
     }
 }
