@@ -193,9 +193,6 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
                             T("جمع بارم = ${faCenti(total)}", Modifier.weight(1f).combinedClickable(onLongClick = {
                                 clipboard.setText(AnnotatedString(plainCenti(total)))
                             }) {}.padding(vertical = 8.dp), 22, if (total > top) Color.Red else Color.Unspecified)
-                            Box(Modifier.width(column), Alignment.Center) {
-                                T("(${faNumber(parts.size)} مورد)", size = 17, color = Accent)
-                            }
                         }
                         Spacer(Modifier.height(8.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -203,6 +200,24 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
                               else if (total == top) "دقیقاً به سقف رسیدی ✓" else "${faCenti(top - total)} مونده",
                                 Modifier.weight(1f), 17, Accent)
                             Box(Modifier.width(column), Alignment.Center) {
+                                T("(${faNumber(parts.size)} مورد)", size = 17, color = Accent)
+                            }
+                        }
+                        Box(Modifier.fillMaxWidth()) {
+                            // Arrows keep their usual sides even in the RTL layout
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                // Cancels the empty space around the icon, so it reaches the right edge
+                                Row(Modifier.align(Alignment.CenterStart).offset(x = 16.dp)) {
+                                    ArrowButton(false, past.isNotEmpty()) { undo() }
+                                    ArrowButton(true, future.isNotEmpty()) { redo() }
+                                }
+                            }
+                            // Clears all parts at once; one undo brings them back
+                            Box(Modifier.align(Alignment.CenterEnd).padding(end = (column + 5.dp) * 2).width(column), Alignment.Center) {
+                                TrashButton(parts.isNotEmpty()) { change(emptyList()) }
+                            }
+                            // Gallery over the .50 key, camera over the .25 key
+                            Box(Modifier.align(Alignment.CenterEnd).padding(end = column + 5.dp).width(column), Alignment.Center) {
                                 // Gallery icon
                                 Box(Modifier.size(48.dp).clickable { gallery.launch("image/*") }, Alignment.Center) {
                                     Canvas(Modifier.size(26.dp, 22.dp)) {
@@ -218,9 +233,7 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
                                     }
                                 }
                             }
-                            Spacer(Modifier.width(5.dp))
-                            // Camera icon, over the .25 column, gallery over the .50 column
-                            Box(Modifier.width(column), Alignment.Center) {
+                            Box(Modifier.align(Alignment.CenterEnd).width(column), Alignment.Center) {
                                 Box(Modifier.size(48.dp).clickable {
                                     pending = "${examId}_${System.currentTimeMillis()}.jpg"
                                     runCatching {
@@ -234,56 +247,6 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
                                         drawCircle(Accent, size.height * .22f, Offset(size.width / 2, size.height * .59f), style = line)
                                         drawRect(Accent, Offset(size.width * .32f, 0f), Size(size.width * .36f, size.height * .18f))
                                     }
-                                }
-                            }
-                        }
-                        Box(Modifier.fillMaxWidth()) {
-                            // Arrows keep their usual sides even in the RTL layout
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                // Cancels the empty space around the icon, so it reaches the right edge
-                                Row(Modifier.align(Alignment.CenterStart).offset(x = 16.dp)) {
-                                    ArrowButton(false, past.isNotEmpty()) { undo() }
-                                    ArrowButton(true, future.isNotEmpty()) { redo() }
-                                }
-                            }
-                            // Clears all parts at once; one undo brings them back
-                            Box(Modifier.align(Alignment.CenterEnd).padding(end = column + 5.dp).width(column), Alignment.Center) {
-                                TrashButton(parts.isNotEmpty()) { change(emptyList()) }
-                            }
-                            // Delete the last part; holding keeps deleting, and one undo brings the whole run back
-                            val fill = if (parts.isNotEmpty()) Ink.copy(alpha = .7f) else Color.DarkGray
-                            val cross = MaterialTheme.colorScheme.surface
-                            Box(Modifier.align(Alignment.CenterEnd).size(column, 56.dp)
-                                .semantics {
-                                    contentDescription = "حذف آخرین بارم"
-                                    onClick { if (parts.isNotEmpty()) change(parts.dropLast(1)); true }
-                                }
-                                .pointerInput(Unit) {
-                                    detectTapGestures(onPress = {
-                                        if (parts.isEmpty()) return@detectTapGestures
-                                        change(parts.dropLast(1))
-                                        val repeat = scope.launch {
-                                            delay(400)
-                                            while (parts.isNotEmpty()) {
-                                                parts = parts.dropLast(1)
-                                                delay(100)
-                                            }
-                                        }
-                                        try { tryAwaitRelease() } finally { repeat.cancel() }
-                                    })
-                                }, Alignment.Center) {
-                                // Points right, towards where the list shrinks in this RTL screen
-                                Canvas(Modifier.size(38.dp, 27.dp)) {
-                                    val w = size.width
-                                    val h = size.height
-                                    drawPath(Path().apply {
-                                        moveTo(0f, 0f); lineTo(w * .66f, 0f); lineTo(w, h / 2)
-                                        lineTo(w * .66f, h); lineTo(0f, h); close()
-                                    }, fill)
-                                    val x = w * .39f
-                                    val r = h * .2f
-                                    drawLine(cross, Offset(x - r, h / 2 - r), Offset(x + r, h / 2 + r), 2.dp.toPx(), StrokeCap.Round)
-                                    drawLine(cross, Offset(x - r, h / 2 + r), Offset(x + r, h / 2 - r), 2.dp.toPx(), StrokeCap.Round)
                                 }
                             }
                         }
@@ -305,12 +268,51 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
                         }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    IconPill(false, Modifier.weight(1f)) { done(null) }
-                    IconPill(true, Modifier.weight(1f), total <= top) {
-                        store(parts)
-                        // With nothing typed here, a hand-written score stays as it is
-                        done(if (parts.isNotEmpty()) plainCenti(total) else if (old.isNotEmpty()) "" else null)
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val column = (maxWidth - 15.dp) / 4
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        IconPill(false, Modifier.width(column).height(52.dp)) { done(null) }
+                        IconPill(true, Modifier.weight(1f).height(52.dp), total <= top) {
+                            store(parts)
+                            // With nothing typed here, a hand-written score stays as it is
+                            done(if (parts.isNotEmpty()) plainCenti(total) else if (old.isNotEmpty()) "" else null)
+                        }
+                        // Delete the last part; holding keeps deleting, and one undo brings the whole run back
+                        val fill = if (parts.isNotEmpty()) Ink.copy(alpha = .7f) else Color.DarkGray
+                        val cross = MaterialTheme.colorScheme.surface
+                        Box(Modifier.size(column, 52.dp).clip(RoundedCornerShape(50)).background(ButtonFill)
+                            .semantics {
+                                contentDescription = "حذف آخرین بارم"
+                                onClick { if (parts.isNotEmpty()) change(parts.dropLast(1)); true }
+                            }
+                            .pointerInput(Unit) {
+                                detectTapGestures(onPress = {
+                                    if (parts.isEmpty()) return@detectTapGestures
+                                    change(parts.dropLast(1))
+                                    val repeat = scope.launch {
+                                        delay(400)
+                                        while (parts.isNotEmpty()) {
+                                            parts = parts.dropLast(1)
+                                            delay(100)
+                                        }
+                                    }
+                                    try { tryAwaitRelease() } finally { repeat.cancel() }
+                                })
+                            }, Alignment.Center) {
+                            // Points right, towards where the list shrinks in this RTL screen
+                            Canvas(Modifier.size(38.dp, 27.dp)) {
+                                val w = size.width
+                                val h = size.height
+                                drawPath(Path().apply {
+                                    moveTo(0f, 0f); lineTo(w * .66f, 0f); lineTo(w, h / 2)
+                                    lineTo(w * .66f, h); lineTo(0f, h); close()
+                                }, fill)
+                                val x = w * .39f
+                                val r = h * .2f
+                                drawLine(cross, Offset(x - r, h / 2 - r), Offset(x + r, h / 2 + r), 2.dp.toPx(), StrokeCap.Round)
+                                drawLine(cross, Offset(x - r, h / 2 + r), Offset(x + r, h / 2 - r), 2.dp.toPx(), StrokeCap.Round)
+                            }
+                        }
                     }
                 }
             }
