@@ -743,6 +743,7 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
     }
 
     var cellFocused by remember { mutableStateOf(false) }
+    val rosterFocus = LocalFocusManager.current
     val keyboard = keyboardShown()
     val typing = keyboard && cellFocused && tab == 0 && current != null
     SideEffect { rosterTyping = typing }
@@ -813,7 +814,7 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
                     Box(Modifier.fillMaxWidth().padding(12.dp), Alignment.Center) {
                         // Undo on the left and redo on the right of the plus, also in the RTL layout
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
                                 ArrowButton(false, current.past.isNotEmpty()) { current.undo() }
                                 CircleButton(true, "افزودن ردیف", { current.record(); rows.add(Student()) }) { plusIcon(it) }
                                 ArrowButton(true, current.future.isNotEmpty()) { current.redo() }
@@ -824,7 +825,8 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
             }
         }
         // Fixed bottom bar; in RTL the first item sits at the bottom right
-        if (!typing) Row(Modifier.fillMaxWidth().padding(12.dp), Arrangement.spacedBy(10.dp)) {
+        // Stays above the keyboard while typing, with less padding to leave room for the list
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = if (typing) 4.dp else 12.dp), Arrangement.spacedBy(10.dp)) {
             Pill("بستن", Modifier.weight(1f), onClick = close)
             if (tab == 0 && current != null) {
                 IconPill(true, Modifier.weight(1f), !locked) {
@@ -851,7 +853,7 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
                         repeated -> toast("کد ملی تکراری وجود دارد.")
                         else -> {
                             rows.clear(); rows.addAll(list)
-                            save(context, current.key, list); rows.clear(); rows.addAll(list.map { it.copy(saved = it.code) }); current.forget(); setLocked(true); toast("ثبت شد.")
+                            save(context, current.key, list); rows.clear(); rows.addAll(list.map { it.copy(saved = it.code) }); current.forget(); setLocked(true); rosterFocus.clearFocus(); toast("ثبت شد.")
                         }
                     }
                 }

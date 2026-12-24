@@ -67,9 +67,12 @@ internal fun ProgressScreen(heading: String, subject: String, all: List<Exam>, s
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         T(heading, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp), 15, Accent)
         T("پیشرفت" + if (subject.isEmpty()) "" else " - $subject", Modifier.padding(16.dp), 19)
-        Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+        BoxWithConstraints(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+            // A few exams share the free width; many keep their size and scroll
+            val column = maxOf(76.dp, (maxWidth - 160.dp) / maxOf(exams.size, 1))
+          Column {
             ProgressRow(scroll, HeaderFill, { T("دانش‌آموز", size = 12) }, {
-                exams.forEach { ProgressCell(76.dp, HeaderFill) { T(it.title.ifEmpty { showDate(it.date) }, size = 11) } }
+                exams.forEach { ProgressCell(column, HeaderFill) { T(it.title.ifEmpty { showDate(it.date) }, size = 11) } }
             }, { T("روند", size = 11) })
             LazyColumn(Modifier.weight(1f)) {
                 items(students) { s ->
@@ -77,7 +80,7 @@ internal fun ProgressScreen(heading: String, subject: String, all: List<Exam>, s
                     ProgressRow(scroll, Color.Transparent, { T("${s.first} ${s.last}", size = 12) }, {
                         exams.forEachIndexed { i, e ->
                             val v = values[i]
-                            ProgressCell(76.dp) {
+                            ProgressCell(column) {
                                 T(if (v != null) score(v) else if (e.scores[s.code] == ABSENT) "غایب" else "-", size = 13)
                             }
                         }
@@ -91,6 +94,7 @@ internal fun ProgressScreen(heading: String, subject: String, all: List<Exam>, s
                     })
                 }
             }
+          }
         }
         T("نمره‌ها از ۲۰؛ روند: مقایسهٔ دو نمرهٔ آخر", Modifier.fillMaxWidth().padding(horizontal = 16.dp), 11, Accent)
         Pill("بستن", Modifier.fillMaxWidth().padding(12.dp), onClick = close)
