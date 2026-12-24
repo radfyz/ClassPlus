@@ -74,7 +74,6 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoste
     var changing by remember { mutableStateOf<Exam?>(null) }
     var deleting by remember { mutableStateOf<Exam?>(null) }
     var stats by remember { mutableStateOf<Exam?>(null) }
-    var progress by remember(school, className) { mutableStateOf<String?>(null) }   // the subject shown
     var sort by remember { mutableStateOf(Sort.FAMILY) }
     var showCode by remember { mutableStateOf(false) }
     val school = selection.school
@@ -84,6 +83,7 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoste
     val students = remember(school, className) {
         if (ready) openClass(context, studentsKey(school, className)) else emptyList()
     }
+    var progress by remember(school, className) { mutableStateOf<String?>(null) }   // the subject shown
     var exams by remember(school, className, history.version) { mutableStateOf(if (ready) loadExams(context, examsKey) else emptyList()) }
     var tab by remember { mutableStateOf(0) }
     var creating by remember { mutableStateOf(false) }
