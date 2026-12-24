@@ -441,6 +441,9 @@ private fun SettingsDialog(close: () -> Unit) {
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp), 0.5.dp, SoftLine)
                 T("درجهٔ لرزش", size = 13, color = Accent)
+                val control = remember { Buzzer.hasStrengthControl(context) }
+                T(if (control) "گوشی شما کنترل شدت لرزش دارد." else "گوشی شما کنترل شدت ندارد؛ فقط مدت لرزش فرق می‌کند.",
+                    size = 11, color = Color.Gray)
                 var vibration by remember { mutableStateOf(Buzzer.level(context)) }
                 fun vibrate(level: Int) {
                     vibration = level

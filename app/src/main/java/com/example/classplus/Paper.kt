@@ -300,7 +300,7 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
                                     val repeat = scope.launch {
                                         delay(400)
                                         while (parts.isNotEmpty()) {
-                                            buzzer.tap() // one for every part removed
+                                            buzzer.repeat() // one for every part removed
                                             parts = parts.dropLast(1)
                                             delay(100)
                                         }
