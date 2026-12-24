@@ -12,7 +12,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -113,31 +112,6 @@ private fun saveWeek(c: Context, key: String, week: JSONObject) =
 
 private fun periodCount(week: JSONObject, day: Int) = week.optInt("n$day", DEFAULT_PERIODS)
 
-// Fortnightly periods: "a" is one week in which the period's class ("c", "s") is held,
-// and "oc", "os" are the class and lesson name of the weeks in between, if any.
-// Weeks run from Saturday and are counted from 1970 (day 2 was a Saturday).
-private fun weekNumber(now: Calendar) = Math.floorDiv(
-    Math.floorDiv(now.timeInMillis + now.get(Calendar.ZONE_OFFSET) + now.get(Calendar.DST_OFFSET), 86_400_000L) - 2, 7L)
-
-private fun isWeekend(now: Calendar) = now.get(Calendar.DAY_OF_WEEK) % 7 >= Days.size
-
-// The week the tables show: at the weekend, the coming one
-private fun shownWeek(now: Calendar = Calendar.getInstance()) = weekNumber(now) + if (isWeekend(now)) 1 else 0
-
-private data class Entry(val className: String, val own: String, val fortnightly: Boolean, val held: Boolean)
-
-// What a period holds, with the class of the given week first
-private fun entries(week: JSONObject, day: Int, i: Int, number: Long): List<Entry> {
-    val at = "${day}_$i"
-    val fortnightly = week.has("a$at")
-    val first = !fortnightly || Math.floorMod(number - week.optLong("a$at"), 2L) == 0L
-    val main = Entry(week.optString("c$at"), week.optString("s$at"), fortnightly, first)
-    val other = Entry(week.optString("oc$at"), week.optString("os$at"), true, !first)
-    return (if (first) listOf(main, other) else listOf(other, main)).filter { it.className.isNotEmpty() }
-}
-
-private fun shownName(e: Entry) = if (e.fortnightly) "⇄ ${e.className}" else e.className
-
 // Each period is a start and end, in minutes after midnight
 private fun loadBells(c: Context, key: String): List<Pair<Int, Int>> {
     val a = JSONArray(prefs(c).getString(key, "[]"))
@@ -164,27 +138,12 @@ private fun parseClock(text: String): Int? {
 fun renameInWeeks(c: Context, school: String, from: String, to: String?) {
     prefs(c).all.keys.filter { it.startsWith("week:") && it.substringAfter(SEP) == school }.forEach { key ->
         val week = loadWeek(c, key)
-        week.keys().asSequence().toList()
-            .filter { (it.startsWith("c") || it.startsWith("oc")) && week.optString(it) == from }.forEach {
-                if (to != null) week.put(it, to)
-                else if (it.startsWith("oc")) {
-                    week.remove(it)
-                    week.remove("os" + it.drop(2))
-                } else {
-                    val at = it.drop(1)
-                    // The class of the other weeks stays, in its own weeks
-                    val other = week.optString("oc$at")
-                    if (other.isNotEmpty() && other != from) {
-                        week.put(it, other).put("s$at", week.optString("os$at")).put("a$at", week.optLong("a$at") + 1)
-                    } else {
-                        week.remove(it)
-                        week.remove("s$at")
-                        week.remove("a$at")
-                    }
-                    week.remove("oc$at")
-                    week.remove("os$at")
-                }
-            }
+        week.keys().asSequence().toList().filter { it.startsWith("c") && week.optString(it) == from }.forEach {
+            if (to == null) {
+                week.remove(it)
+                week.remove("s" + it.drop(1))
+            } else week.put(it, to)
+        }
         saveWeek(c, key, week)
     }
 }
@@ -201,15 +160,12 @@ fun moveSchoolSchedules(c: Context, from: String, to: String?) {
     editor.apply()
 }
 
-// Tells whether the class has a lesson on a date, by that year's timetable
-fun lessonDays(c: Context, year: Int, school: String, className: String): (Calendar) -> Boolean {
+// Weekdays (Saturday = 0) on which the class has a lesson in that year's timetable
+fun classWeekdays(c: Context, year: Int, school: String, className: String): Set<Int> {
     val week = loadWeek(c, weekKey(year, school))
-    return { date ->
-        val day = date.get(Calendar.DAY_OF_WEEK) % 7   // Saturday = 0
-        day < Days.size && (0 until periodCount(week, day)).any { i ->
-            entries(week, day, i, weekNumber(date)).any { it.held && it.className == className }
-        }
-    }
+    return Days.indices.filter { day ->
+        (0 until periodCount(week, day)).any { week.optString("c${day}_$it") == className }
+    }.toSet()
 }
 
 data class Lesson(val school: String, val className: String, val id: String)
@@ -227,8 +183,8 @@ fun currentLesson(c: Context): Lesson? {
     for (school in loadNames(c, "schools")) {
         val week = loadWeek(c, weekKey(year, school))
         loadBells(c, bellKey(year, school)).take(periodCount(week, day)).forEachIndexed { i, (start, end) ->
-            val className = entries(week, day, i, weekNumber(now)).firstOrNull { it.held }?.className
-                ?: return@forEachIndexed
+            val className = week.optString("c${day}_$i")
+            if (className.isEmpty()) return@forEachIndexed
             val lesson = Lesson(school, className, "$date/$school/$i")
             if (minute >= start && minute < end) return lesson
             if (minute < start && start - minute <= EARLY_MINUTES && start < nextStart) {
@@ -302,9 +258,8 @@ fun Schedule(drafts: MutableMap<String, ClassList>, history: History, close: () 
 }
 
 @Composable
-private fun Option(label: String, checked: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) = Row(
-    Modifier.fillMaxWidth().height(48.dp).alpha(if (enabled) 1f else 0.4f)
-        .toggleable(checked, enabled = enabled, role = Role.Checkbox, onValueChange = change),
+private fun Option(label: String, checked: Boolean, change: (Boolean) -> Unit) = Row(
+    Modifier.fillMaxWidth().height(48.dp).toggleable(checked, role = Role.Checkbox, onValueChange = change),
     verticalAlignment = Alignment.CenterVertically
 ) {
     TickBox(checked)
@@ -334,13 +289,13 @@ private fun shareWeek(context: Context, year: Int, schools: List<String>, all: B
     val cells = Days.indices.map { day ->
         List(columns) { i ->
             weeks.flatMap { (school, week) ->
-                val held = if (i < periodCount(week, day)) entries(week, day, i, shownWeek()) else emptyList()
-                held.flatMap { e ->
-                    val subject = e.own.ifEmpty { loadSubject(context, year, school, e.className) }
-                    if (all) allSchoolsLines(shownName(e), subject, shortSchool(school), schoolFirst, schoolOnly)
+                val className = if (i < periodCount(week, day)) week.optString("c${day}_$i") else ""
+                if (className.isEmpty()) emptyList() else {
+                    val subject = week.optString("s${day}_$i").ifEmpty { loadSubject(context, year, school, className) }
+                    if (all) allSchoolsLines(className, subject, shortSchool(school), schoolFirst, schoolOnly)
                         .map { (text, small) -> CellLine(text, small) }
                     else listOfNotNull(
-                        CellLine(shownName(e), false),
+                        CellLine(className, false),
                         if (subject.isEmpty()) null else CellLine(subject, true))
                 }
             }
@@ -403,15 +358,13 @@ private fun AllSchoolsTimetable(year: Int, schools: List<String>, schoolFirst: B
                     ProvideTextStyle(TextStyle(textAlign = TextAlign.Right)) {
                         Column(Modifier.fillMaxWidth()) {
                             weeks.forEach { (school, week) ->
-                                val held = if (i < periodCount(week, day)) entries(week, day, i, shownWeek()) else emptyList()
-                                held.forEach { e ->
-                                    val subject = e.own.ifEmpty { loadSubject(context, year, school, e.className) }
-                                    // Faded in the week it is not held
-                                    Column(Modifier.fillMaxWidth().alpha(if (e.held) 1f else 0.4f)) {
-                                        allSchoolsLines(shownName(e), subject, shortSchool(school), schoolFirst, schoolOnly).forEach { (text, small) ->
-                                            if (small) T(text, Modifier.fillMaxWidth(), 9, if (mark == null) Accent else Ink)
-                                            else T(text, Modifier.fillMaxWidth(), 11)
-                                        }
+                                val className = if (i < periodCount(week, day)) week.optString("c${day}_$i") else ""
+                                if (className.isNotEmpty()) {
+                                    val subject = week.optString("s${day}_$i")
+                                        .ifEmpty { loadSubject(context, year, school, className) }
+                                    allSchoolsLines(className, subject, shortSchool(school), schoolFirst, schoolOnly).forEach { (text, small) ->
+                                        if (small) T(text, Modifier.fillMaxWidth(), 9, if (mark == null) Accent else Ink)
+                                        else T(text, Modifier.fillMaxWidth(), 11)
                                     }
                                 }
                             }
@@ -458,17 +411,20 @@ private fun Timetable(year: Int, school: String, classes: List<String>, history:
     // Removes the last period of a day together with its lesson; undo brings both back
     fun removePeriod(day: Int) {
         val old = periodCount(week, day)
-        val at = "${day}_${old - 1}"
-        val keys = listOf("c", "s", "a", "oc", "os").map { it + at }
-        val saved = keys.mapNotNull { k -> week.opt(k)?.let { k to it } }
+        val c = "c${day}_${old - 1}"
+        val s = "s${day}_${old - 1}"
+        val className = week.optString(c)
+        val own = week.optString(s)
         fun apply(k: String, classes: List<String>, restore: Boolean): Boolean {
             val w = loadWeek(context, k)
             if (periodCount(w, day) != if (restore) old - 1 else old) return false
             w.put("n$day", if (restore) old else old - 1)
-            keys.forEach { w.remove(it) }
+            w.remove(c)
+            w.remove(s)
             // A class deleted in the meantime is not brought back
-            if (restore && week.optString("c$at") in classes) {
-                saved.forEach { (name, value) -> if (name != "oc$at" || value.toString() in classes) w.put(name, value) }
+            if (restore && className in classes) {
+                w.put(c, className)
+                if (own.isNotEmpty()) w.put(s, own)
             }
             saveWeek(context, k, w)
             return true
@@ -500,15 +456,13 @@ private fun Timetable(year: Int, school: String, classes: List<String>, history:
                 for (i in 0 until columns) {
                     if (i < periodCount(week, day)) Cell(1f) {
                         Box(Modifier.fillMaxSize().clickable { picking = day to i }, Alignment.Center) {
-                            // This week's class; faded when the period is free this week
-                            entries(week, day, i, shownWeek()).firstOrNull()?.let { e ->
-                                // A lesson's own name wins over the class's
-                                val subject = e.own.ifEmpty { loadSubject(context, year, school, e.className) }
-                                Column(Modifier.alpha(if (e.held) 1f else 0.4f),
-                                    horizontalAlignment = Alignment.CenterHorizontally) {
-                                    T(shownName(e), size = 11)
-                                    if (subject.isNotEmpty()) T(subject, size = 9, color = Accent)
-                                }
+                            val className = week.optString("c${day}_$i")
+                            // A lesson's own name wins over the class's
+                            val subject = if (className.isEmpty()) "" else week.optString("s${day}_$i")
+                                .ifEmpty { loadSubject(context, year, school, className) }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                T(className, size = 11)
+                                if (subject.isNotEmpty()) T(subject, size = 9, color = Accent)
                             }
                         }
                     } else Spacer(Modifier.weight(1f))
@@ -516,17 +470,6 @@ private fun Timetable(year: Int, school: String, classes: List<String>, history:
                 Cell(0.8f) {
                     if (periodCount(week, day) < MAX_PERIODS) AddButton("افزودن زنگ $name") { addPeriod(day) }
                 }
-            }
-        }
-        if (week.keys().asSequence().any { it.startsWith("a") }) {
-            val coming = if (isWeekend(Calendar.getInstance())) "هفتهٔ پیش رو" else "این هفته"
-            T("⇄ یک هفته در میان؛ جدول $coming را نشان می‌دهد.", Modifier.padding(top = 12.dp), 11, Accent)
-            // For when holidays shift the turns
-            Pill("جابه‌جا کردن نوبت", Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                val w = loadWeek(context, key)
-                w.keys().asSequence().toList().filter { it.startsWith("a") }.forEach { w.put(it, w.optLong(it) + 1) }
-                saveWeek(context, key, w)
-                changes++
             }
         }
         if (canCopy) Pill("کپی برنامه و ساعت‌های سال قبل", Modifier.fillMaxWidth().padding(top = 12.dp)) {
@@ -550,20 +493,11 @@ private fun Timetable(year: Int, school: String, classes: List<String>, history:
     picking?.let { (day, i) ->
         var chosen by remember(day, i) { mutableStateOf(week.optString("c${day}_$i")) }
         var own by remember(day, i) { mutableStateOf(week.optString("s${day}_$i")) }
-        val at = "${day}_$i"
-        var fortnightly by remember(day, i) { mutableStateOf(week.has("a$at")) }
-        var thisWeek by remember(day, i) {
-            mutableStateOf(!week.has("a$at") || Math.floorMod(shownWeek() - week.optLong("a$at"), 2L) == 0L)
-        }
-        var other by remember(day, i) { mutableStateOf(week.optString("oc$at")) }
-        var otherOwn by remember(day, i) { mutableStateOf(week.optString("os$at")) }
-        val coming = if (isWeekend(Calendar.getInstance())) "هفتهٔ پیش رو" else "این هفته"
         AlertDialog(
             onDismissRequest = { picking = null },
             title = { T("${Days[day]}، زنگ ${i + 1}", size = 17) },
             text = {
-                // A set height, so the dialog never changes size; the rest scrolls inside it
-                Column(Modifier.height(420.dp).verticalScroll(rememberScrollState())) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     if (classes.isEmpty()) T("اول از بالای همین صفحه کلاس بسازید.")
                     (classes + "").forEach {
                         Row(Modifier.fillMaxWidth().clickable { chosen = it }, verticalAlignment = Alignment.CenterVertically) {
@@ -573,27 +507,6 @@ private fun Timetable(year: Int, school: String, classes: List<String>, history:
                     }
                     // Always shown, so the dialog keeps its height
                     Field("درس این زنگ (اختیاری)", own, chosen.isNotEmpty()) { own = it }
-                    val enabled = chosen.isNotEmpty()
-                    Option("یک هفته در میان", fortnightly, enabled) { fortnightly = it }
-                    if (fortnightly) Column(Modifier.alpha(if (enabled) 1f else 0.4f)) {
-                        T("$coming برگزار می‌شود؟", size = 13, color = Accent)
-                        listOf(true to "بله", false to "نه، هفتهٔ بعدش").forEach { (value, label) ->
-                            Row(Modifier.fillMaxWidth().clickable(enabled = enabled) { thisWeek = value },
-                                verticalAlignment = Alignment.CenterVertically) {
-                                RadioDot(thisWeek == value) { if (enabled) thisWeek = value }
-                                T(label)
-                            }
-                        }
-                        T("هفتهٔ دیگر در این زنگ", size = 13, color = Accent)
-                        (listOf("") + classes).forEach {
-                            Row(Modifier.fillMaxWidth().clickable(enabled = enabled) { other = it },
-                                verticalAlignment = Alignment.CenterVertically) {
-                                RadioDot(other == it) { if (enabled) other = it }
-                                T(it.ifEmpty { "بدون کلاس" })
-                            }
-                        }
-                        Field("درس هفتهٔ دیگر (اختیاری)", otherOwn, enabled && other.isNotEmpty()) { otherOwn = it }
-                    }
                 }
             },
             confirmButton = {
@@ -601,14 +514,6 @@ private fun Timetable(year: Int, school: String, classes: List<String>, history:
                     val w = loadWeek(context, key)
                     if (chosen.isEmpty()) w.remove("c${day}_$i") else w.put("c${day}_$i", chosen)
                     if (chosen.isEmpty() || own.isBlank()) w.remove("s${day}_$i") else w.put("s${day}_$i", own.trim())
-                    listOf("a", "oc", "os").forEach { w.remove(it + at) }
-                    if (chosen.isNotEmpty() && fortnightly) {
-                        w.put("a$at", shownWeek() + if (thisWeek) 0 else 1)
-                        if (other.isNotEmpty()) {
-                            w.put("oc$at", other)
-                            if (otherOwn.isNotBlank()) w.put("os$at", otherOwn.trim())
-                        }
-                    }
                     saveWeek(context, key, w)
                     changes++
                     picking = null

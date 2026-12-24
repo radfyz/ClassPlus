@@ -40,7 +40,7 @@ private const val MAX_DAYS_BACK = 5 * 366
 // plus any day that already has a record. Empty if the timetable never has this class.
 private fun sessionDays(c: Context, school: String, className: String, storeKey: String): List<Int> {
     val records = loadAttendance(c, storeKey)
-    val timetables = mutableMapOf<Int, (Calendar) -> Boolean>()
+    val weekdays = mutableMapOf<Int, Set<Int>>()
     val taught = loadLogs(c).filter { it.school == school && it.className == className }.map { it.date }.toSet()
     val exams = loadMarkedExamDays(c, school, className) + gradebookExamDays(c, school, className).keys
     val day = Calendar.getInstance()
@@ -49,7 +49,8 @@ private fun sessionDays(c: Context, school: String, className: String, storeKey:
     for (back in 0..MAX_DAYS_BACK) {
         val date = storedDate(day.time)
         val year = yearOfDate(date)
-        val inTimetable = timetables.getOrPut(year) { lessonDays(c, year, school, className) }(day)
+        val inTimetable = day.get(Calendar.DAY_OF_WEEK) % 7 in
+            weekdays.getOrPut(year) { classWeekdays(c, year, school, className) }
         if (inTimetable) scheduled = true
         if (inTimetable || date in taught || date in exams || (records.optJSONObject(date)?.length() ?: 0) > 0) days.add(back)
         day.add(Calendar.DAY_OF_YEAR, -1)
