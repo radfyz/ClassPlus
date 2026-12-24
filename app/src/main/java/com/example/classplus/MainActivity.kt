@@ -1,5 +1,13 @@
 package com.example.classplus
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.ViewCompat
+import android.view.ViewTreeObserver
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.toArgb
 import android.app.Activity
@@ -67,7 +75,7 @@ internal val Accent get() = Look.accentColor
 internal val SoftLine get() = themed(0x24FFFFFF, 0x24000000)
 internal val HeaderFill get() = themed(0xFF1A1A18, 0xFFECEBE6)
 internal val Line get() = themed(0xFF333331, 0xFFD5D4CF)
-private val PageBg get() = themed(0xFF151515, 0xFFF7F6F2)   // background of the right-menu pages
+internal val PageBg get() = themed(0xFF151515, 0xFFF7F6F2)   // background of the right-menu pages
 
 // Letters are Vazir Regular; every run of digits gets the bold number font
 private fun styled(s: String) = buildAnnotatedString {
@@ -94,12 +102,23 @@ class MainActivity : ComponentActivity() {
         resumes++
     }
 
+    override fun onStart() {
+        super.onStart()
+        AppLock.returned(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) AppLock.left()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         migrateToRoom(this)
         migrateSettings(this)
         migrateSubjects(this)
         CalendarChoice.load(this)
+        AppLock.start(this)
         Look.paintWindow(this, PageBg)
         setContent {
             MaterialTheme(colorScheme = (if (Look.light) lightColorScheme() else darkColorScheme()).copy(
@@ -109,7 +128,10 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(
                     LocalLayoutDirection provides LayoutDirection.Rtl,
                     LocalTextStyle provides TextStyle(fontFamily = Vazir)
-                ) { Surface(Modifier.fillMaxSize()) { App(resumes) } }
+                ) {
+                    Surface(Modifier.fillMaxSize()) { App(resumes) }
+                    if (AppLock.locked) LockScreen()
+                }
             }
         }
     }
@@ -266,7 +288,7 @@ fun App(resumes: Int) {
                     target = null
                     page = next
                 }
-                PageTabs(page) { next ->
+                if (!(page == "roster" && rosterTyping)) PageTabs(page) { next ->
                     if (unsavedScores?.invoke() == true) waiting = next else switchTo(next)
                 }
                 waiting?.let { next ->
@@ -439,11 +461,13 @@ private fun SettingsDialog(close: () -> Unit) {
     var look by rememberSaveable { mutableStateOf(false) }
     if (look) LookDialog { look = false }
     if (photoList) ExamPhotosDialog { photoList = false }
+    var lock by remember { mutableStateOf(false) }
+    if (lock) LockDialog { lock = false }
     AlertDialog(
         onDismissRequest = close,
         title = { T("تنظیمات", size = 17) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 T("تقویم", size = 13, color = Accent)
                 listOf(false to "شمسی", true to "میلادی").forEach { (value, label) ->
                     Row(Modifier.fillMaxWidth().clickable { CalendarChoice.choose(context, value) },
@@ -472,6 +496,7 @@ private fun SettingsDialog(close: () -> Unit) {
                     }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp), 0.5.dp, SoftLine)
+                TextButton({ lock = true }, contentPadding = PaddingValues(vertical = 8.dp)) { T("ورود با رمز") }
                 TextButton({ photoList = true }, contentPadding = PaddingValues(vertical = 8.dp)) { T("حذف عکس‌های یک آزمون") }
                 TextButton({ look = true }, contentPadding = PaddingValues(vertical = 8.dp)) {
                     PaletteIcon()
@@ -633,6 +658,24 @@ class ClassList(var key: String, saved: List<Student>) {
     }
 }
 
+// True while a cell of the class list is being typed in, so only the table stays on screen
+private var rosterTyping by mutableStateOf(false)
+
+// Asks the window itself, because the insets may be used up before they reach Compose
+@Composable
+private fun keyboardShown(): Boolean {
+    val view = LocalView.current
+    var shown by remember { mutableStateOf(false) }
+    DisposableEffect(view) {
+        val listener = ViewTreeObserver.OnGlobalLayoutListener {
+            shown = ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        }
+        view.viewTreeObserver.addOnGlobalLayoutListener(listener)
+        onDispose { view.viewTreeObserver.removeOnGlobalLayoutListener(listener) }
+    }
+    return shown
+}
+
 @Composable
 fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () -> Unit) {
     val context = LocalContext.current
@@ -651,6 +694,11 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
         }
     }
     val rows = current?.rows ?: mutableListOf()
+    var noCode by remember { mutableStateOf(store(context).getString("noCode", "") == "1") }
+    fun useNoCode(on: Boolean) {
+        noCode = on
+        store(context).edit().putString("noCode", if (on) "1" else "").apply()
+    }
     val locked = current?.locked ?: true
     fun setLocked(value: Boolean) { current?.locked = value }
 
@@ -694,24 +742,32 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
         )
     }
 
+    var cellFocused by remember { mutableStateOf(false) }
+    val keyboard = keyboardShown()
+    val typing = keyboard && cellFocused && tab == 0 && current != null
+    SideEffect { rosterTyping = typing }
+    DisposableEffect(Unit) { onDispose { rosterTyping = false } }
+
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (!typing) Row(verticalAlignment = Alignment.CenterVertically) {
             T("لیست کلاسی", Modifier.weight(1f).padding(16.dp), 19)
         }
-        PickerBox(selection.schools, school, "نام مدرسه", "افزودن مدرسه...",
-            selection::renameSchool, selection::deleteSchool) { selection.chooseSchool(it) }
-        // A class belongs to a school, so this box appears once a school is chosen
-        if (school.isNotEmpty()) key(school) {
-            PickerBox(selection.classes, className, "نام کلاس", "افزودن کلاس...",
-                selection::renameClass, selection::deleteClass) { selection.chooseClass(it) }
-        }
-        TabRow(
-            tab,
-            indicator = { p -> with(TabRowDefaults) { HorizontalDivider(Modifier.tabIndicatorOffset(p[tab]), thickness = 1.dp, color = Accent) } },
-            divider = { HorizontalDivider(thickness = 0.5.dp, color = SoftLine) }
-        ) {
-            listOf("ورود دستی", "ورود با فایل xlsx").forEachIndexed { i, title ->
-                Tab(tab == i, { tab = i }, text = { T(title) })
+        if (!typing) {
+            PickerBox(selection.schools, school, "نام مدرسه", "افزودن مدرسه...",
+                selection::renameSchool, selection::deleteSchool) { selection.chooseSchool(it) }
+            // A class belongs to a school, so this box appears once a school is chosen
+            if (school.isNotEmpty()) key(school) {
+                PickerBox(selection.classes, className, "نام کلاس", "افزودن کلاس...",
+                    selection::renameClass, selection::deleteClass) { selection.chooseClass(it) }
+            }
+            TabRow(
+                tab,
+                indicator = { p -> with(TabRowDefaults) { HorizontalDivider(Modifier.tabIndicatorOffset(p[tab]), thickness = 1.dp, color = Accent) } },
+                divider = { HorizontalDivider(thickness = 0.5.dp, color = SoftLine) }
+            ) {
+                listOf("ورود دستی", "ورود با فایل xlsx").forEachIndexed { i, title ->
+                    Tab(tab == i, { tab = i }, text = { T(title) })
+                }
             }
         }
         if (current == null) {
@@ -726,20 +782,27 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
                 }, contentPadding = PaddingValues(vertical = 8.dp)) { T("باز کردن فایل اکسل", size = 17, color = Accent) }
             }
         } else {
-            Row(Modifier.padding(horizontal = 8.dp).padding(top = 12.dp).height(44.dp).background(HeaderFill)) {
+            if (!typing) Row(Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 16.dp)
+                    .toggleable(noCode, role = Role.Checkbox, onValueChange = { useNoCode(it) }),
+                    verticalAlignment = Alignment.CenterVertically) {
+                TickBox(noCode)
+                Spacer(Modifier.width(10.dp))
+                T("بدون کد ملی", size = 13)
+            }
+            Row(Modifier.padding(horizontal = 8.dp).padding(top = 4.dp).height(44.dp).background(HeaderFill)) {
                 Cell(0.6f) { T("ردیف", size = 13) }
-                Cell(1.5f) { T("کد ملی", size = 13) }
+                if (!noCode) Cell(1.5f) { T("کد ملی", size = 13) }
                 Cell(1f) { T("نام", size = 13) }
                 Cell(1.3f) { T("نام خانوادگی", size = 13) }
             }
-            LazyColumn(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+            LazyColumn(Modifier.weight(1f).padding(horizontal = 8.dp).onFocusChanged { cellFocused = it.hasFocus }) {
                 itemsIndexed(rows) { i, s ->
                     Row(Modifier.height(48.dp)) {
                         Cell(0.6f) { T(faNumber(i + 1)) }
-                        Cell(1.5f) {
-                            Input(s.code, locked, KeyboardType.Number) { v ->
+                        if (!noCode) Cell(1.5f) {
+                            Input(s.nationalCode, locked, KeyboardType.Number) { v ->
                                 val code = latinDigits(v).filter { it.isDigit() }.take(10)
-                                if (code != s.code) { current.record("$i:code"); rows[i] = s.copy(code = code) }
+                                if (code != s.nationalCode) { current.record("$i:code"); rows[i] = s.copy(code = code) }
                             }
                         }
                         Cell(1f) { Input(s.first, locked) { current.record("$i:first"); rows[i] = s.copy(first = it) } }
@@ -761,20 +824,34 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
             }
         }
         // Fixed bottom bar; in RTL the first item sits at the bottom right
-        Row(Modifier.fillMaxWidth().padding(12.dp), Arrangement.spacedBy(10.dp)) {
+        if (!typing) Row(Modifier.fillMaxWidth().padding(12.dp), Arrangement.spacedBy(10.dp)) {
             Pill("بستن", Modifier.weight(1f), onClick = close)
             if (tab == 0 && current != null) {
                 IconPill(true, Modifier.weight(1f), !locked) {
-                    val list = rows.filterNot { it.isBlank }
-                    val bad = list.indexOfFirst { it.code.length != 10 || it.first.isBlank() || it.last.isBlank() }
+                    var list = rows.filterNot { it.isBlank }
+                    if (noCode) {
+                        // A re-imported student without a code keeps the made-up one stored for that name
+                        val old = load(context, current.key).filter { it.code.startsWith("~") }.toMutableList()
+                        old.removeAll { o -> list.any { it.code == o.code } }
+                        list = list.map { s ->
+                            if (s.code.isNotBlank()) s else {
+                                val same = old.firstOrNull { it.first == s.first && it.last == s.last }
+                                if (same != null) old.remove(same)
+                                s.copy(code = same?.code ?: s.saved.takeIf { it.startsWith("~") } ?: madeUpCode())
+                            }
+                        }
+                    }
+                    val bad = list.indexOfFirst {
+                        (!noCode && it.nationalCode.length != 10) || it.first.isBlank() || it.last.isBlank()
+                    }
                     val repeated = list.map { it.code }.distinct().size != list.size
                     when {
                         list.isEmpty() -> toast("هیچ دانش‌آموزی وارد نشده.")
-                        bad >= 0 -> toast("ردیف ${faNumber(bad + 1)} کامل نیست (کد ملی باید ۱۰ رقم باشد).")
+                        bad >= 0 -> toast("ردیف ${faNumber(bad + 1)} کامل نیست" + if (noCode) "." else " (کد ملی باید ۱۰ رقم باشد).")
                         repeated -> toast("کد ملی تکراری وجود دارد.")
                         else -> {
                             rows.clear(); rows.addAll(list)
-                            save(context, current.key, list); current.forget(); setLocked(true); toast("ثبت شد.")
+                            save(context, current.key, list); rows.clear(); rows.addAll(list.map { it.copy(saved = it.code) }); current.forget(); setLocked(true); toast("ثبت شد.")
                         }
                     }
                 }
@@ -891,7 +968,7 @@ internal fun PickerBox(names: List<String>, selected: String, title: String, add
 internal fun RowScope.Cell(weight: Float, fill: Color = Color.Transparent, modifier: Modifier = Modifier,
                            content: @Composable () -> Unit) =
     Box(Modifier.weight(weight).fillMaxHeight().background(fill).border(0.5.dp, SoftLine).then(modifier).padding(2.dp),
-        Alignment.Center) { content() }
+        Alignment.Center) { ProvideTextStyle(TextStyle(textAlign = TextAlign.Center)) { content() } }
 
 @Composable
 private fun Input(value: String, locked: Boolean, type: KeyboardType = KeyboardType.Text, change: (String) -> Unit) =

@@ -173,7 +173,8 @@ internal fun TickBox(checked: Boolean) = Canvas(Modifier.size(16.dp)) {
             lineTo(size.width * 0.44f, size.height * 0.75f)
             lineTo(size.width * 0.78f, size.height * 0.25f)
         }
-        drawPath(tick, Color.White, style = Stroke(1.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        // Dark on the pale accents of the dark theme, white on the deep ones of the light theme
+        drawPath(tick, if (Look.light) Color.White else Color(0xFF151515), style = Stroke(1.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
     } else {
         val w = 1.dp.toPx()
         drawRoundRect(Color(0xFF3C3C3C), Offset(w / 2, w / 2), androidx.compose.ui.geometry.Size(size.width - w, size.height - w),
@@ -195,7 +196,8 @@ internal fun RadioDot(selected: Boolean, onClick: () -> Unit) = Box(
     Canvas(Modifier.size(18.dp)) {
         if (selected) {
             drawCircle(Accent)
-            drawCircle(Color.White, 3.2.dp.toPx())
+            // Same contrast rule as the tick of TickBox
+            drawCircle(if (Look.light) Color.White else Color(0xFF151515), 3.2.dp.toPx())
         } else drawCircle(Color(0xFF4D4D4B), size.minDimension / 2 - .5.dp.toPx(), style = Stroke(1.dp.toPx()))
     }
 }

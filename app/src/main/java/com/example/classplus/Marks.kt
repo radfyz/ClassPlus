@@ -1,13 +1,14 @@
 package com.example.classplus
 
 import android.content.Context
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -90,22 +91,20 @@ internal fun MarkBar(marks: Marks, pen: Int, choose: (Int) -> Unit, rename: (Int
     }
 }
 
-// An outlined eraser on a 24x24 grid; ringed while it is the chosen tool
+// Same round button as undo and redo; the eraser is drawn on a 24x24 grid and ringed while chosen
 @Composable
-private fun EraserButton(chosen: Boolean, onClick: () -> Unit) {
-    val color = if (chosen) Ink else Accent
-    val ring = if (chosen) Modifier.background(ButtonFill).border(1.5.dp, Ink, CircleShape) else Modifier
-    Box(Modifier.padding(vertical = 4.dp).size(36.dp).clip(CircleShape).then(ring)
-        .selectable(chosen, role = Role.RadioButton, onClick = onClick)
-        .semantics { contentDescription = "پاک‌کن" }, Alignment.Center) {
-        Canvas(Modifier.size(22.dp)) {
+private fun EraserButton(chosen: Boolean, onClick: () -> Unit) =
+    Box(Modifier.semantics { selected = chosen }) {
+        CircleButton(true, "پاک‌کن", onClick) { color ->
+            if (chosen) drawCircle(color, radius = 230f, center = Offset(240f, 240f), style = Stroke(20f))
             val path = PathParser().parsePathString(
                 "M14.5 4.2a1.8 1.8 0 0 1 2.6 0l3.7 3.7a1.8 1.8 0 0 1 0 2.6L11.5 19.8H7.8L3.2 15.2a1.8 1.8 0 0 1 0-2.6Z" +
                     "M8.5 7.5l8 8M11.5 19.8H21"
             ).toPath()
-            scale(size.width / 24f, pivot = Offset.Zero) {
-                drawPath(path, color, style = Stroke(1.9f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            translate(138f, 138f) {
+                scale(8.5f, pivot = Offset.Zero) {
+                    drawPath(path, color, style = Stroke(1.76f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                }
             }
         }
     }
-}

@@ -8,9 +8,15 @@ import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
 import java.util.zip.ZipInputStream
 
-data class Student(val code: String = "", val first: String = "", val last: String = "") {
-    val isBlank get() = code.isBlank() && first.isBlank() && last.isBlank()
+// code is the student's identity in scores and attendance. A student entered without a national code
+// gets a made-up one starting with "~", which is never shown. saved is the code the data is stored under.
+data class Student(val code: String = "", val first: String = "", val last: String = "", val saved: String = "") {
+    val nationalCode get() = if (code.startsWith("~")) "" else code
+    val isBlank get() = nationalCode.isBlank() && first.isBlank() && last.isBlank()
 }
+
+// Letters only, so it is never taken for a national code
+fun madeUpCode() = "~" + (1..12).map { ('a'..'z').random() }.joinToString("")
 
 fun latinDigits(s: String) = s.map { if (it.isDigit()) Character.digit(it, 10).toString() else it.toString() }.joinToString("")
 

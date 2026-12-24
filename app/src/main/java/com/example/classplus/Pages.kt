@@ -242,7 +242,7 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, close: (
                     Row(Modifier.height(58.dp)) {
                         Cell(0.5f) { T(faNumber(i + 1)) }
                         Cell(2f) {
-                            Column {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 T("${s.first} ${s.last}", size = 13)
                                 val absences = total(s.code, "a")
                                 if (absences > 0) T("غیبت: ${faNumber(absences)} ◂", Modifier.clickable { absent = s }, 11, Accent)

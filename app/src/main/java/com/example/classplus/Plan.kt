@@ -1,5 +1,7 @@
 package com.example.classplus
 
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.TextStyle
 import android.content.Context
 import android.icu.text.SimpleDateFormat
 import android.icu.util.ULocale
@@ -101,7 +103,7 @@ internal fun PlanIcon(color: Color = Ink) = Canvas(Modifier.size(22.dp)) {
 
 @Composable
 private fun TableCell(modifier: Modifier, content: @Composable () -> Unit) =
-    Box(modifier.border(0.5.dp, SoftLine).heightIn(min = 40.dp).padding(3.dp), Alignment.Center) { content() }
+    Box(modifier.border(0.5.dp, SoftLine).heightIn(min = 40.dp).padding(3.dp), Alignment.Center) { ProvideTextStyle(TextStyle(textAlign = TextAlign.Center)) { content() } }
 
 @Composable
 fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: () -> Unit) {

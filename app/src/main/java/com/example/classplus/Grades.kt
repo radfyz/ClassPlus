@@ -45,7 +45,7 @@ import androidx.compose.foundation.shape.CircleShape
 import java.text.Collator
 import java.util.Locale
 
-private const val ABSENT = "غ"
+internal const val ABSENT = "غ"
 
 private enum class Sort(val title: String) {
     FAMILY("نام خانوادگی"), HIGH("نمره، زیاد به کم"), LOW("نمره، کم به زیاد"), LIST("ترتیب لیست کلاسی"), CODE("کد ملی")
@@ -74,6 +74,7 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoste
     var changing by remember { mutableStateOf<Exam?>(null) }
     var deleting by remember { mutableStateOf<Exam?>(null) }
     var stats by remember { mutableStateOf<Exam?>(null) }
+    var progress by remember(school, className) { mutableStateOf<String?>(null) }   // the subject shown
     var sort by remember { mutableStateOf(Sort.FAMILY) }
     var showCode by remember { mutableStateOf(false) }
     val school = selection.school
@@ -152,6 +153,10 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoste
         NewExam(cancel = { creating = false }) { creating = false; editing = it }
         return
     }
+    progress?.let { subject ->
+        ProgressScreen(heading, subject, exams, students) { progress = null }
+        return
+    }
     if (shown != null) {
         StudentGrades(heading, shown, exams) { student = null }
         return
@@ -184,6 +189,7 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoste
                                 T(listOf(e.title, e.subject).filter { it.isNotEmpty() }.joinToString(" - "))
                                 T("${showDate(e.date)}  |  از ${format(e.max)}", size = 12, color = Accent)
                             }
+                            IconButton({ progress = e.subject }) { ProgressIcon() }
                             IconButton({ stats = e }) { StatsIcon() }
                             EditButton { changing = e }
                             TrashButton { deleting = e }
@@ -312,7 +318,7 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
         when (sort) {
             Sort.LIST -> students
             Sort.FAMILY -> students.sortedWith(byName)
-            Sort.CODE -> students.sortedWith(compareBy<Student> { it.code.isBlank() }.thenBy { it.code })
+            Sort.CODE -> students.sortedWith(compareBy<Student> { it.nationalCode.isBlank() }.thenBy { it.nationalCode })
             // Absent and empty scores always go last
             Sort.HIGH, Sort.LOW -> students.sortedWith(
                 compareBy<Student> { score(it) == null }
@@ -368,7 +374,7 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
                         "${showDate(exam.date)}  |  نمره از ${format(exam.max)}"),
                     list.map { s ->
                         val v = scores[s.code] ?: ""
-                        Triple(s.code, "${s.first} ${s.last}",
+                        Triple(s.nationalCode, "${s.first} ${s.last}",
                             if (v == ABSENT) "غایب" else if (v.isEmpty()) "ثبت نشده" else show(v))
                     })
             }) { dark ->
@@ -380,7 +386,7 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
                     list.map { s ->
                         val v = scores[s.code] ?: ""
                         // Same as the screen: the national code takes the place of the name
-                        (if (showCode && s.code.isNotBlank()) s.code else "${s.first} ${s.last}") to if (v == ABSENT) "غایب" else if (v.isEmpty()) "-" else show(v)
+                        (if (showCode && s.nationalCode.isNotBlank()) s.nationalCode else "${s.first} ${s.last}") to if (v == ABSENT) "غایب" else if (v.isEmpty()) "-" else show(v)
                     }, dark)
             }
             if (exists) TrashButton { ask = "delete" }
@@ -413,7 +419,7 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
                         // A tap on the name opens the score keys and the camera
                         Box(Modifier.fillMaxSize().clickable { paper = s }, Alignment.Center) {
                         // The national code takes the place of the name; a student without one keeps the name
-                        T(if (showCode && s.code.isNotBlank()) s.code else "${s.first} ${s.last}", size = 13)
+                        T(if (showCode && s.nationalCode.isNotBlank()) s.nationalCode else "${s.first} ${s.last}", size = 13)
                         }
                     }
                     Cell(1f) {

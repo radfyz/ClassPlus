@@ -70,6 +70,11 @@ interface ClassDao {
     @Query("DELETE FROM attendance WHERE school = :school AND cls = :cls")
     fun deleteAttendance(school: String, cls: String)
 
+    @Query("UPDATE OR REPLACE scores SET code = :to WHERE code = :from AND examId IN (SELECT id FROM exams WHERE school = :school AND cls = :cls)")
+    fun recodeScores(school: String, cls: String, from: String, to: String)
+    @Query("UPDATE OR REPLACE attendance SET code = :to WHERE school = :school AND cls = :cls AND code = :from")
+    fun recodeAttendance(school: String, cls: String, from: String, to: String)
+
     @Query("UPDATE students SET school = :toSchool, cls = :to WHERE school = :school AND cls = :from")
     fun moveStudents(school: String, from: String, toSchool: String, to: String)
     @Query("UPDATE exams SET school = :toSchool, cls = :to WHERE school = :school AND cls = :from")
@@ -137,14 +142,31 @@ private fun parts(key: String) = key.substringAfter(':').split('\u001F', limit =
 
 fun load(c: Context, key: String): List<Student> {
     val (school, cls) = parts(key)
-    return dao(c).students(school, cls).map { Student(it.code, it.first, it.last) }
+    return dao(c).students(school, cls).map { Student(it.code, it.first, it.last, it.code) }
 }
 
 fun save(c: Context, key: String, list: List<Student>) {
     val (school, cls) = parts(key)
     ClassDb.get(c).runInTransaction {
+        // A changed code takes its scores, attendance and score parts along. Going through a
+        // temporary code keeps two students who swap codes apart.
+        val changed = list.filter { it.saved.isNotEmpty() && it.saved != it.code }
+        changed.forEach { recode(c, school, cls, it.saved, "~tmp" + it.saved) }
+        changed.forEach { recode(c, school, cls, "~tmp" + it.saved, it.code) }
         dao(c).deleteStudents(school, cls)
         dao(c).insertStudents(list.mapIndexed { i, s -> StudentRow(school, cls, i, s.code, s.first, s.last) })
+    }
+}
+
+private fun recode(c: Context, school: String, cls: String, from: String, to: String) {
+    dao(c).recodeScores(school, cls, from, to)
+    dao(c).recodeAttendance(school, cls, from, to)
+    dao(c).exams(school, cls).forEach { exam ->
+        val old = "paper:${exam.id}:$from"
+        dao(c).setting(old)?.let {
+            dao(c).put(Setting("paper:${exam.id}:$to", it))
+            dao(c).remove(old)
+        }
     }
 }
 
