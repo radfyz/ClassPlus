@@ -1,5 +1,11 @@
 package com.example.classplus
 
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.StrokeJoin
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
@@ -211,47 +217,26 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
                                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                     // Both keep their full size even where a column is a little narrower
                                     Row(Modifier.requiredWidth(96.dp)) {
-                                        ArrowButton(false, past.isNotEmpty()) { undo() }
-                                        ArrowButton(true, future.isNotEmpty()) { redo() }
+                                        CircleButton(past.isNotEmpty(), "واگرد", { undo() }) { arrowIcon(false, it) }
+                                        CircleButton(future.isNotEmpty(), "ازنو", { redo() }) { arrowIcon(true, it) }
                                     }
                                 }
                             }
                             // Clears all parts at once; one undo brings them back
                             Box(Modifier.align(Alignment.CenterEnd).padding(end = (column + 5.dp) * 2).width(column), Alignment.Center) {
-                                TrashButton(parts.isNotEmpty()) { buzzer.strong(); change(emptyList()) }
+                                CircleButton(parts.isNotEmpty(), "پاک کردن همه", { buzzer.strong(); change(emptyList()) }) { trashIcon(it) }
                             }
                             // Gallery over the .50 key, camera over the .25 key
                             Box(Modifier.align(Alignment.CenterEnd).padding(end = column + 5.dp).width(column), Alignment.Center) {
-                                // Gallery icon
-                                Box(Modifier.size(48.dp).clickable { gallery.launch("image/*") }, Alignment.Center) {
-                                    Canvas(Modifier.size(26.dp, 22.dp)) {
-                                        val line = Stroke(2.dp.toPx())
-                                        val w = size.width
-                                        // As tall as the camera body, leaving the room its bump takes
-                                        val top = size.height * .18f
-                                        val h = size.height - top
-                                        drawRoundRect(Accent, Offset(0f, top), Size(w, h), CornerRadius(4.dp.toPx()), line)
-                                        drawCircle(Accent, h * .1f, Offset(w * .3f, top + h * .32f))
-                                        drawLine(Accent, Offset(w * .15f, top + h * .85f), Offset(w * .6f, top + h * .45f), line.width)
-                                        drawLine(Accent, Offset(w * .6f, top + h * .45f), Offset(w * .92f, top + h * .75f), line.width)
-                                    }
-                                }
+                                CircleButton(true, "گالری", { gallery.launch("image/*") }) { galleryIcon(it) }
                             }
                             Box(Modifier.align(Alignment.CenterEnd).width(column), Alignment.Center) {
-                                Box(Modifier.size(48.dp).clickable {
+                                CircleButton(true, "دوربین", {
                                     pending = "${examId}_${System.currentTimeMillis()}.jpg"
                                     runCatching {
                                         camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.share", File(dir, pending)))
                                     }.onFailure { Toast.makeText(context, "دوربین باز نشد.", Toast.LENGTH_SHORT).show() }
-                                }, Alignment.Center) {
-                                    Canvas(Modifier.size(28.dp, 22.dp)) {
-                                        val line = Stroke(2.dp.toPx())
-                                        drawRoundRect(Accent, Offset(0f, size.height * .18f), Size(size.width, size.height * .82f),
-                                            CornerRadius(4.dp.toPx()), line)
-                                        drawCircle(Accent, size.height * .22f, Offset(size.width / 2, size.height * .59f), style = line)
-                                        drawRect(Accent, Offset(size.width * .32f, 0f), Size(size.width * .36f, size.height * .18f))
-                                    }
-                                }
+                                }) { cameraIcon(it) }
                             }
                         }
                     }
@@ -444,3 +429,47 @@ private fun FullPhoto(path: String, preview: ImageBitmap, close: () -> Unit) =
             ZoomButton(true, Modifier.align(AbsoluteAlignment.TopRight), close)
         }
     }
+
+// A round button: a filled circle with a thin line icon, drawn on a 480x480 grid over the circle
+@Composable
+private fun CircleButton(enabled: Boolean, label: String, onClick: () -> Unit, icon: DrawScope.(Color) -> Unit) {
+    val fill = if (Look.light) Color(0xFFE9E8E4) else Color(0xFF373735)
+    val ink = if (Look.light) Color(0xFF1F1F1E) else Color(0xFFF0EEE8)
+    Box(Modifier.size(48.dp).clip(CircleShape).clickable(enabled = enabled, onClick = onClick)
+        .semantics { contentDescription = label }, Alignment.Center) {
+        Canvas(Modifier.size(39.dp).alpha(if (enabled) 1f else 0.35f)) {
+            drawCircle(fill)
+            scale(size.width / 480f, pivot = Offset.Zero) { icon(ink) }
+        }
+    }
+}
+
+private fun DrawScope.iconLine(path: String, color: Color) = drawPath(PathParser().parsePathString(path).toPath(), color,
+    style = Stroke(15f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+
+private fun DrawScope.cameraIcon(color: Color) {
+    iconLine("M175 183H200L217 160Q224 151 240 151Q256 151 263 160L280 183H307C327 183 340 196 340 216V294" +
+        "C340 314 327 327 307 327H175C155 327 142 314 142 294V216C142 196 155 183 175 183Z", color)
+    iconLine("M207 253a33 33 0 1 0 66 0a33 33 0 1 0 -66 0Z", color)
+}
+
+private fun DrawScope.galleryIcon(color: Color) {
+    iconLine("M183 153H297C316 153 327 164 327 183V297C327 316 316 327 297 327H183C164 327 153 316 153 297V183" +
+        "C153 164 164 153 183 153Z", color)
+    iconLine("M247 212a20 20 0 1 0 40 0a20 20 0 1 0 -40 0Z", color)
+    iconLine("M153 278C165 258 179 248 193 248C222 248 236 327 275 327", color)
+}
+
+// Undo; redo is its mirror image
+private fun DrawScope.arrowIcon(mirrored: Boolean, color: Color) {
+    val shape = "M153 209L209 157M153 209L209 261M153 209H280L327 242V285L280 323H219"
+    if (mirrored) scale(-1f, 1f, pivot = Offset(240f, 240f)) { iconLine(shape, color) } else iconLine(shape, color)
+}
+
+private fun DrawScope.trashIcon(color: Color) = translate(126f, 126f) {
+    scale(9.5f, pivot = Offset.Zero) {
+        drawPath(PathParser().parsePathString(
+            "M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6v13a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V6M10 11v5M14 11v5"
+        ).toPath(), color, style = Stroke(1.6f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
