@@ -154,6 +154,19 @@ private fun GradeIcon(color: Color = Ink) = Canvas(Modifier.size(22.dp)) {
     line(0.5f, 0.3f, 0.5f, 0.9f)
 }
 
+// Class report: a clipboard with a bar chart, in thin lines so the bars stay apart
+@Composable
+private fun ReportIcon(color: Color = Ink) = Canvas(Modifier.size(22.dp)) {
+    val u = size.width / 24f
+    val w = 1.5.dp.toPx()
+    fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
+        drawLine(color, Offset(x1 * u, y1 * u), Offset(x2 * u, y2 * u), w, StrokeCap.Round)
+    // The board, open at the top where the clip sits
+    line(8f, 4f, 4f, 4f); line(4f, 4f, 4f, 22f); line(4f, 22f, 20f, 22f); line(20f, 22f, 20f, 4f); line(20f, 4f, 16f, 4f)
+    line(8f, 2f, 16f, 2f); line(16f, 2f, 16f, 6f); line(16f, 6f, 8f, 6f); line(8f, 6f, 8f, 2f)
+    line(8f, 18f, 8f, 14f); line(12f, 18f, 12f, 10f); line(16f, 18f, 16f, 12f)
+}
+
 // Timetable grid; with a tick it stands for attendance
 @Composable
 private fun GridIcon(tick: Boolean, color: Color = Ink) = Canvas(Modifier.size(22.dp)) {
@@ -308,7 +321,7 @@ fun App(resumes: Int) {
             var report by remember { mutableStateOf(false) }
             if (report) ClassReport { report = false }
             NavigationDrawerItem(
-                icon = { GradeIcon() }, label = { T("گزارش کلاس") }, selected = false,
+                icon = { ReportIcon() }, label = { T("گزارش کلاس") }, selected = false,
                 onClick = { report = true }
             )
             HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), 0.5.dp, SoftLine)
