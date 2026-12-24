@@ -193,19 +193,33 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
                             T("جمع بارم = ${faCenti(total)}", Modifier.weight(1f).combinedClickable(onLongClick = {
                                 clipboard.setText(AnnotatedString(plainCenti(total)))
                             }) {}.padding(vertical = 8.dp), 22, if (total > top) Color.Red else Color.Unspecified)
-                            // Gallery icon
-                            Box(Modifier.size(48.dp).clickable { gallery.launch("image/*") }, Alignment.Center) {
-                                Canvas(Modifier.size(26.dp, 22.dp)) {
-                                    val line = Stroke(2.dp.toPx())
-                                    val w = size.width
-                                    val h = size.height
-                                    drawRoundRect(Accent, cornerRadius = CornerRadius(4.dp.toPx()), style = line)
-                                    drawCircle(Accent, h * .1f, Offset(w * .3f, h * .32f))
-                                    drawLine(Accent, Offset(w * .15f, h * .85f), Offset(w * .6f, h * .45f), line.width)
-                                    drawLine(Accent, Offset(w * .6f, h * .45f), Offset(w * .92f, h * .75f), line.width)
+                            Box(Modifier.width(column), Alignment.Center) {
+                                T("(${faNumber(parts.size)} مورد)", size = 17, color = Accent)
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            T(if (total > top) "${faCenti(total - top)} بیشتر از سقف"
+                              else if (total == top) "دقیقاً به سقف رسیدی ✓" else "${faCenti(top - total)} مونده",
+                                Modifier.weight(1f), 17, Accent)
+                            Box(Modifier.width(column), Alignment.Center) {
+                                // Gallery icon
+                                Box(Modifier.size(48.dp).clickable { gallery.launch("image/*") }, Alignment.Center) {
+                                    Canvas(Modifier.size(26.dp, 22.dp)) {
+                                        val line = Stroke(2.dp.toPx())
+                                        val w = size.width
+                                        // As tall as the camera body, leaving the room its bump takes
+                                        val top = size.height * .18f
+                                        val h = size.height - top
+                                        drawRoundRect(Accent, Offset(0f, top), Size(w, h), CornerRadius(4.dp.toPx()), line)
+                                        drawCircle(Accent, h * .1f, Offset(w * .3f, top + h * .32f))
+                                        drawLine(Accent, Offset(w * .15f, top + h * .85f), Offset(w * .6f, top + h * .45f), line.width)
+                                        drawLine(Accent, Offset(w * .6f, top + h * .45f), Offset(w * .92f, top + h * .75f), line.width)
+                                    }
                                 }
                             }
-                            // Camera icon, centred over the delete column
+                            Spacer(Modifier.width(5.dp))
+                            // Camera icon, over the .25 column, gallery over the .50 column
                             Box(Modifier.width(column), Alignment.Center) {
                                 Box(Modifier.size(48.dp).clickable {
                                     pending = "${examId}_${System.currentTimeMillis()}.jpg"
@@ -223,15 +237,6 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
                                 }
                             }
                         }
-                        Spacer(Modifier.height(8.dp))
-                        Box(Modifier.fillMaxWidth()) {
-                            T(if (total > top) "${faCenti(total - top)} بیشتر از سقف"
-                              else if (total == top) "دقیقاً به سقف رسیدی ✓" else "${faCenti(top - total)} مونده",
-                                Modifier.align(Alignment.CenterStart), 17, Accent)
-                            Box(Modifier.align(Alignment.CenterEnd).width(column), Alignment.Center) {
-                                T("(${faNumber(parts.size)} مورد)", size = 17, color = Accent)
-                            }
-                        }
                         Box(Modifier.fillMaxWidth()) {
                             // Arrows keep their usual sides even in the RTL layout
                             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -242,7 +247,9 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
                                 }
                             }
                             // Clears all parts at once; one undo brings them back
-                            Box(Modifier.align(Alignment.Center)) { TrashButton(parts.isNotEmpty()) { change(emptyList()) } }
+                            Box(Modifier.align(Alignment.CenterEnd).padding(end = column + 5.dp).width(column), Alignment.Center) {
+                                TrashButton(parts.isNotEmpty()) { change(emptyList()) }
+                            }
                             // Delete the last part; holding keeps deleting, and one undo brings the whole run back
                             val fill = if (parts.isNotEmpty()) Ink.copy(alpha = .7f) else Color.DarkGray
                             val cross = MaterialTheme.colorScheme.surface
