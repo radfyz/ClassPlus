@@ -1,7 +1,16 @@
 package com.example.classplus
 
 import android.content.Context
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -66,8 +75,7 @@ internal fun MarkBar(marks: Marks, pen: Int, choose: (Int) -> Unit, rename: (Int
             }
             EditButton { editing = mark }
         }
-        T(if (pen == ERASER) "پاک‌کن ✓" else "پاک‌کن",
-            Modifier.clickable { choose(if (pen == ERASER) 0 else ERASER) }.padding(vertical = 12.dp), 13, Accent)
+        EraserButton(pen == ERASER) { choose(if (pen == ERASER) 0 else ERASER) }
         if (pen != 0) T("روی خانه‌های جدول بزنید.", size = 12, color = Accent)
     }
     editing?.let { mark ->
@@ -79,5 +87,25 @@ internal fun MarkBar(marks: Marks, pen: Int, choose: (Int) -> Unit, rename: (Int
                 editing = null
             } },
             dismissButton = { CancelButton { editing = null } })
+    }
+}
+
+// An outlined eraser on a 24x24 grid; ringed while it is the chosen tool
+@Composable
+private fun EraserButton(chosen: Boolean, onClick: () -> Unit) {
+    val color = if (chosen) Ink else Accent
+    val ring = if (chosen) Modifier.background(ButtonFill).border(1.5.dp, Ink, CircleShape) else Modifier
+    Box(Modifier.padding(vertical = 4.dp).size(36.dp).clip(CircleShape).then(ring)
+        .selectable(chosen, role = Role.RadioButton, onClick = onClick)
+        .semantics { contentDescription = "پاک‌کن" }, Alignment.Center) {
+        Canvas(Modifier.size(22.dp)) {
+            val path = PathParser().parsePathString(
+                "M14.5 4.2a1.8 1.8 0 0 1 2.6 0l3.7 3.7a1.8 1.8 0 0 1 0 2.6L11.5 19.8H7.8L3.2 15.2a1.8 1.8 0 0 1 0-2.6Z" +
+                    "M8.5 7.5l8 8M11.5 19.8H21"
+            ).toPath()
+            scale(size.width / 24f, pivot = Offset.Zero) {
+                drawPath(path, color, style = Stroke(1.9f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+        }
     }
 }

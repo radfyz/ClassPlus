@@ -216,55 +216,66 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
                     T("جمع بارم = ${faCenti(total)}", Modifier.weight(1f).combinedClickable(onLongClick = {
                         clipboard.setText(AnnotatedString(plainCenti(total)))
                     }) {}.padding(vertical = 8.dp), 22, if (total > top) Color.Red else Color.Unspecified)
-                    T("(${faNumber(parts.size)} مورد)", size = 17, color = Accent)
                 }
-                T(if (total > top) "${faCenti(total - top)} بیشتر از سقف"
-                  else if (total == top) "دقیقاً به سقف رسیدی ✓" else "${faCenti(top - total)} مونده", size = 12, color = Accent)
-                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    // Arrows keep their usual sides even in the RTL layout
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        // Cancels the empty space around the icon, so it reaches the right edge
-                        Row(Modifier.offset(x = 16.dp)) {
-                            ArrowButton(false, past.isNotEmpty()) { undo() }
-                            ArrowButton(true, future.isNotEmpty()) { redo() }
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    // The width of one keypad column: four of them with three 5dp gaps
+                    val column = (maxWidth - 15.dp) / 4
+                    Column {
+                        Box(Modifier.fillMaxWidth()) {
+                            T(if (total > top) "${faCenti(total - top)} بیشتر از سقف"
+                              else if (total == top) "دقیقاً به سقف رسیدی ✓" else "${faCenti(top - total)} مونده",
+                                Modifier.align(Alignment.CenterStart), 12, Accent)
+                            Box(Modifier.align(Alignment.CenterEnd).width(column), Alignment.Center) {
+                                T("(${faNumber(parts.size)} مورد)", size = 17, color = Accent)
+                            }
                         }
-                    }
-                    // Clears all parts at once; one undo brings them back
-                    TrashButton(parts.isNotEmpty()) { change(emptyList()) }
-                    // Delete the last part; holding keeps deleting, and one undo brings the whole run back
-                    val fill = if (parts.isNotEmpty()) Ink.copy(alpha = .7f) else Color.DarkGray
-                    val cross = MaterialTheme.colorScheme.surface
-                    Box(Modifier.size(96.dp, 56.dp)
-                        .semantics {
-                            contentDescription = "حذف آخرین بارم"
-                            onClick { if (parts.isNotEmpty()) change(parts.dropLast(1)); true }
-                        }
-                        .pointerInput(Unit) {
-                            detectTapGestures(onPress = {
-                                if (parts.isEmpty()) return@detectTapGestures
-                                change(parts.dropLast(1))
-                                val repeat = scope.launch {
-                                    delay(400)
-                                    while (parts.isNotEmpty()) {
-                                        parts = parts.dropLast(1)
-                                        delay(100)
-                                    }
+                        Box(Modifier.fillMaxWidth()) {
+                            // Arrows keep their usual sides even in the RTL layout
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                // Cancels the empty space around the icon, so it reaches the right edge
+                                Row(Modifier.align(Alignment.CenterStart).offset(x = 16.dp)) {
+                                    ArrowButton(false, past.isNotEmpty()) { undo() }
+                                    ArrowButton(true, future.isNotEmpty()) { redo() }
                                 }
-                                try { tryAwaitRelease() } finally { repeat.cancel() }
-                            })
-                        }, Alignment.CenterEnd) {
-                        // Points right, towards where the list shrinks in this RTL screen
-                        Canvas(Modifier.size(38.dp, 27.dp)) {
-                            val w = size.width
-                            val h = size.height
-                            drawPath(Path().apply {
-                                moveTo(0f, 0f); lineTo(w * .66f, 0f); lineTo(w, h / 2)
-                                lineTo(w * .66f, h); lineTo(0f, h); close()
-                            }, fill)
-                            val x = w * .39f
-                            val r = h * .2f
-                            drawLine(cross, Offset(x - r, h / 2 - r), Offset(x + r, h / 2 + r), 2.dp.toPx(), StrokeCap.Round)
-                            drawLine(cross, Offset(x - r, h / 2 + r), Offset(x + r, h / 2 - r), 2.dp.toPx(), StrokeCap.Round)
+                            }
+                            // Clears all parts at once; one undo brings them back
+                            Box(Modifier.align(Alignment.Center)) { TrashButton(parts.isNotEmpty()) { change(emptyList()) } }
+                            // Delete the last part; holding keeps deleting, and one undo brings the whole run back
+                            val fill = if (parts.isNotEmpty()) Ink.copy(alpha = .7f) else Color.DarkGray
+                            val cross = MaterialTheme.colorScheme.surface
+                            Box(Modifier.align(Alignment.CenterEnd).size(column, 56.dp)
+                                .semantics {
+                                    contentDescription = "حذف آخرین بارم"
+                                    onClick { if (parts.isNotEmpty()) change(parts.dropLast(1)); true }
+                                }
+                                .pointerInput(Unit) {
+                                    detectTapGestures(onPress = {
+                                        if (parts.isEmpty()) return@detectTapGestures
+                                        change(parts.dropLast(1))
+                                        val repeat = scope.launch {
+                                            delay(400)
+                                            while (parts.isNotEmpty()) {
+                                                parts = parts.dropLast(1)
+                                                delay(100)
+                                            }
+                                        }
+                                        try { tryAwaitRelease() } finally { repeat.cancel() }
+                                    })
+                                }, Alignment.Center) {
+                                // Points right, towards where the list shrinks in this RTL screen
+                                Canvas(Modifier.size(38.dp, 27.dp)) {
+                                    val w = size.width
+                                    val h = size.height
+                                    drawPath(Path().apply {
+                                        moveTo(0f, 0f); lineTo(w * .66f, 0f); lineTo(w, h / 2)
+                                        lineTo(w * .66f, h); lineTo(0f, h); close()
+                                    }, fill)
+                                    val x = w * .39f
+                                    val r = h * .2f
+                                    drawLine(cross, Offset(x - r, h / 2 - r), Offset(x + r, h / 2 + r), 2.dp.toPx(), StrokeCap.Round)
+                                    drawLine(cross, Offset(x - r, h / 2 + r), Offset(x + r, h / 2 - r), 2.dp.toPx(), StrokeCap.Round)
+                                }
+                            }
                         }
                     }
                 }
