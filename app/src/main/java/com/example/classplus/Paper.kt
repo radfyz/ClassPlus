@@ -111,6 +111,7 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
     var viewing by remember { mutableStateOf<String?>(null) }
     var pending by remember { mutableStateOf("") }
     val dir = remember { File(context.filesDir, "photos").apply { mkdirs() } }
+    val buzzer = remember { Buzzer(context) }
     DisposableEffect(Unit) { onDispose { removed.forEach { File(dir, it.second).delete() } } }
     fun store(k: List<Int>) = db.put(Setting(id,
         JSONObject().put("k", JSONArray(k)).put("p", JSONArray(photos)).toString()))
@@ -204,17 +205,20 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
                             }
                         }
                         Box(Modifier.fillMaxWidth()) {
-                            // Arrows keep their usual sides even in the RTL layout
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                // Cancels the empty space around the icon, so it reaches the right edge
-                                Row(Modifier.align(Alignment.CenterStart).offset(x = 16.dp)) {
-                                    ArrowButton(false, past.isNotEmpty()) { undo() }
-                                    ArrowButton(true, future.isNotEmpty()) { redo() }
+                            // Undo and redo, centred over the 1.00 key
+                            Box(Modifier.align(Alignment.CenterStart).width(column), Alignment.Center) {
+                                // Arrows keep their usual sides even in the RTL layout
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    // Both keep their full size even where a column is a little narrower
+                                    Row(Modifier.requiredWidth(96.dp)) {
+                                        ArrowButton(false, past.isNotEmpty()) { undo() }
+                                        ArrowButton(true, future.isNotEmpty()) { redo() }
+                                    }
                                 }
                             }
                             // Clears all parts at once; one undo brings them back
                             Box(Modifier.align(Alignment.CenterEnd).padding(end = (column + 5.dp) * 2).width(column), Alignment.Center) {
-                                TrashButton(parts.isNotEmpty()) { change(emptyList()) }
+                                TrashButton(parts.isNotEmpty()) { buzzer.strong(); change(emptyList()) }
                             }
                             // Gallery over the .50 key, camera over the .25 key
                             Box(Modifier.align(Alignment.CenterEnd).padding(end = column + 5.dp).width(column), Alignment.Center) {
@@ -257,7 +261,10 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
                         // The row runs right to left, so this shows .25 .50 .75 1.00 from the left
                         val n = r * 4 + 3 - c
                         Box(Modifier.weight(1f).height(52.dp).clip(RoundedCornerShape(50)).background(ButtonFill).combinedClickable(
-                            onLongClick = { editKey = n }) { change(parts + keys[n]) }, Alignment.Center) {
+                            onLongClick = { buzzer.strong(); editKey = n }) {
+                            buzzer.tap()
+                            change(parts + keys[n])
+                        }, Alignment.Center) {
                             // Whole numbers take the colour chosen in the settings; grey would not stand out, so it gets sand
                             T(faKey(keys[n]), size = 17, color = when {
                                 keys[n] % 100 != 0 -> Color.Unspecified
@@ -283,15 +290,17 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
                         Box(Modifier.size(column, 52.dp).clip(RoundedCornerShape(50)).background(ButtonFill)
                             .semantics {
                                 contentDescription = "حذف آخرین بارم"
-                                onClick { if (parts.isNotEmpty()) change(parts.dropLast(1)); true }
+                                onClick { if (parts.isNotEmpty()) { buzzer.tap(); change(parts.dropLast(1)) }; true }
                             }
                             .pointerInput(Unit) {
                                 detectTapGestures(onPress = {
                                     if (parts.isEmpty()) return@detectTapGestures
+                                    buzzer.tap()
                                     change(parts.dropLast(1))
                                     val repeat = scope.launch {
                                         delay(400)
                                         while (parts.isNotEmpty()) {
+                                            buzzer.tap() // one for every part removed
                                             parts = parts.dropLast(1)
                                             delay(100)
                                         }
@@ -300,7 +309,7 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
                                 })
                             }, Alignment.Center) {
                             // Points right, towards where the list shrinks in this RTL screen
-                            Canvas(Modifier.size(38.dp, 27.dp)) {
+                            Canvas(Modifier.size(28.dp, 20.dp)) {
                                 val w = size.width
                                 val h = size.height
                                 drawPath(Path().apply {

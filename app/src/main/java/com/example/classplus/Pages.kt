@@ -191,11 +191,11 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, close: (
                 }
             }
         }
-        if (ready && sessions.isEmpty()) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Alignment.Center) {
+        if (ready && sessions.isEmpty()) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Alignment.CenterStart) {
             T("این کلاس در برنامهٔ هفتگی نیست؛ همهٔ روزها نمایش داده می‌شوند.", size = 11, color = Accent)
         }
         if (ready) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween) {
+                horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             val fromGradebook = date in graded
             ExamTick(if (fromGradebook) "جلسهٔ آزمون (دفتر نمره)" else "جلسهٔ آزمون",
                 fromGradebook || date in marked, enabled = !fromGradebook) {
@@ -206,7 +206,8 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, close: (
         }
         // A marked session with no exam in the gradebook yet
         if (ready && !examsOnly && students.isNotEmpty() && date in marked && date !in graded)
-            TextButton({ newExamDate = date }, Modifier.padding(horizontal = 8.dp)) {
+            TextButton({ newExamDate = date }, Modifier.padding(horizontal = 16.dp),
+                contentPadding = PaddingValues(vertical = 8.dp)) {
                 T("ثبت در دفتر نمره", size = 13, color = Accent)
             }
         Box(Modifier.weight(1f).fillMaxWidth()) {

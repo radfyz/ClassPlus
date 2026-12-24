@@ -440,8 +440,24 @@ private fun SettingsDialog(close: () -> Unit) {
                     }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp), 0.5.dp, SoftLine)
-                TextButton({ photoList = true }) { T("حذف عکس‌های یک آزمون") }
-                TextButton({ look = true }) {
+                T("درجهٔ لرزش", size = 13, color = Accent)
+                var vibration by remember { mutableStateOf(Buzzer.level(context)) }
+                fun vibrate(level: Int) {
+                    vibration = level
+                    Buzzer.setLevel(context, level)
+                    Buzzer(context).tap() // a sample of the chosen strength
+                }
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(24.dp)) {
+                    Buzzer.levelNames.forEachIndexed { i, label ->
+                        Row(Modifier.clickable { vibrate(i) }, verticalAlignment = Alignment.CenterVertically) {
+                            RadioDot(vibration == i) { vibrate(i) }
+                            T(label)
+                        }
+                    }
+                }
+                HorizontalDivider(Modifier.padding(vertical = 8.dp), 0.5.dp, SoftLine)
+                TextButton({ photoList = true }, contentPadding = PaddingValues(vertical = 8.dp)) { T("حذف عکس‌های یک آزمون") }
+                TextButton({ look = true }, contentPadding = PaddingValues(vertical = 8.dp)) {
                     PaletteIcon()
                     Spacer(Modifier.width(8.dp))
                     T("نمای برنامه")
@@ -662,11 +678,11 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
                 T("ابتدا مدرسه و کلاس را انتخاب کنید.", color = Accent)
             }
         } else if (tab == 1) {
-            Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp)) {
                 T("ستون‌های فایل: کد ملی، نام، نام خانوادگی.")
                 TextButton({
                     picker.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/octet-stream"))
-                }) { T("باز کردن فایل اکسل", size = 17, color = Accent) }
+                }, contentPadding = PaddingValues(vertical = 8.dp)) { T("باز کردن فایل اکسل", size = 17, color = Accent) }
             }
         } else {
             Row(Modifier.padding(horizontal = 8.dp).padding(top = 12.dp).height(44.dp).background(HeaderFill)) {
@@ -778,7 +794,7 @@ internal fun PickerBox(names: List<String>, selected: String, title: String, add
                 if (adding) {
                     val requester = remember { FocusRequester() }
                     LaunchedEffect(Unit) { requester.requestFocus() }
-                    if (types.isNotEmpty()) Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
+                    if (types.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), Arrangement.spacedBy(20.dp)) {
                         types.forEach {
                             Row(Modifier.clickable { type = it }, verticalAlignment = Alignment.CenterVertically) {
                                 RadioDot(type == it) { type = it }
@@ -798,10 +814,10 @@ internal fun PickerBox(names: List<String>, selected: String, title: String, add
                     )
                 }
                 if (name.isEmpty()) {
-                    Box(Modifier.fillMaxWidth(), Alignment.Center) { AddButton(addLabel) { adding = true } }
+                    Box(Modifier.fillMaxWidth(), Alignment.CenterStart) { AddButton(addLabel) { adding = true } }
                 } else {
                     // In RTL the first button sits on the right
-                    Row(Modifier.fillMaxWidth().padding(8.dp), Arrangement.SpaceEvenly) {
+                    Row(Modifier.fillMaxWidth().padding(8.dp), Arrangement.End) {
                         CancelButton { endAdding() }
                         SaveButton { add() }
                     }

@@ -192,14 +192,14 @@ internal fun TickBox(checked: Boolean) = Canvas(Modifier.size(16.dp)) {
 // The same box as TickBox, with a full-size touch area
 @Composable
 internal fun CheckTick(checked: Boolean, change: (Boolean) -> Unit) = Box(
-    Modifier.size(40.dp).toggleable(checked, role = Role.Checkbox, onValueChange = change),
-    Alignment.Center) { TickBox(checked) }
+    Modifier.size(28.dp, 40.dp).toggleable(checked, role = Role.Checkbox, onValueChange = change),
+    Alignment.CenterStart) { TickBox(checked) }
 
 // Radio button: a blue disc with a white dot when chosen, a thin grey ring when not
 @Composable
 internal fun RadioDot(selected: Boolean, onClick: () -> Unit) = Box(
-    Modifier.size(40.dp).selectable(selected, role = Role.RadioButton, onClick = onClick),
-    Alignment.Center) {
+    Modifier.size(28.dp, 40.dp).selectable(selected, role = Role.RadioButton, onClick = onClick),
+    Alignment.CenterStart) {
     Canvas(Modifier.size(18.dp)) {
         if (selected) {
             drawCircle(Color(0xFF5598E7))
