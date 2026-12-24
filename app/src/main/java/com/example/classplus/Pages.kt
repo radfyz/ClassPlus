@@ -78,7 +78,7 @@ private fun ExamTick(label: String, checked: Boolean, enabled: Boolean = true, o
     }
 
 @Composable
-fun Attendance(drafts: MutableMap<String, ClassList>, history: History, close: () -> Unit) {
+fun Attendance(drafts: MutableMap<String, ClassList>, history: History, openRoster: () -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     val selection = remember { Selection(context, drafts, history) }
     val school = selection.school
@@ -233,13 +233,13 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, close: (
                         HorizontalDivider(color = SoftLine)
                     }
                 }
-            } else if (!ready || students.isEmpty()) Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
-                T(if (ready) "ابتدا در «لیست کلاسی» دانش‌آموزان این کلاس را ثبت کنید."
-                  else "ابتدا مدرسه و کلاس را انتخاب کنید.", color = Accent)
+            } else if (ready && students.isEmpty()) RosterHint(openRoster)
+            else if (!ready) Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
+                T("ابتدا مدرسه و کلاس را انتخاب کنید.", color = Accent)
             } else LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), state = listState) {
                 items(found, key = { it.value.code }) { (i, s) ->
                     val status = day.optString(s.code)
-                    Row(Modifier.height(58.dp)) {
+                    Row(Modifier.height(58.dp).tableCorners(s.code == found.first().value.code, s.code == found.last().value.code)) {
                         Cell(0.5f) { T(faNumber(i + 1)) }
                         Cell(2f) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {

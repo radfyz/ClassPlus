@@ -4,6 +4,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import android.content.Context
 import android.icu.util.ULocale
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -135,6 +136,29 @@ private fun parseClock(text: String): Int? {
     return if (h in 0..23 && m in 0..59) h * 60 + m else null
 }
 
+// A lesson of another school at the same time as a period of this one
+private data class Busy(val school: String, val className: String, val period: Int)
+
+// Every school's timetable and bell times in one year, to find lessons that collide
+private class Weeks(c: Context, year: Int, schools: List<String>) {
+    private val weeks = schools.associateWith { loadWeek(c, weekKey(year, it)) }
+    private val bells = schools.associateWith { loadBells(c, bellKey(year, it)) }
+
+    // Bell times decide when both schools have them, otherwise the period numbers do
+    fun clashes(school: String, day: Int, i: Int): List<Busy> {
+        val own = bells[school]?.getOrNull(i)
+        return weeks.filterKeys { it != school }.flatMap { (other, week) ->
+            (0 until periodCount(week, day)).mapNotNull { j ->
+                val className = week.optString("c${day}_$j")
+                val time = bells[other]?.getOrNull(j)
+                val together = if (own != null && time != null) own.first < time.second && time.first < own.second
+                    else i == j
+                if (className.isEmpty() || !together) null else Busy(other, className, j)
+            }
+        }
+    }
+}
+
 // Keeps the timetables of all years in step when a class is renamed (to) or deleted (null)
 fun renameInWeeks(c: Context, school: String, from: String, to: String?) {
     prefs(c).all.keys.filter { it.startsWith("week:") && it.substringAfter(SEP) == school }.forEach { key ->
@@ -262,7 +286,7 @@ fun Schedule(drafts: MutableMap<String, ClassList>, history: History, close: () 
             }
             else if (school.isEmpty()) Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
                 T("ابتدا مدرسه را انتخاب کنید.", color = Accent)
-            } else key(year, school, subjects) { Timetable(year, school, selection.classes, history) }
+            } else key(year, school, subjects) { Timetable(year, school, selection.schools, bellsOpen, selection.classes, history) }
         }
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // Three buttons share the width, so less side padding keeps each label whole
@@ -347,17 +371,18 @@ private fun AllSchoolsTimetable(year: Int, schools: List<String>, schoolFirst: B
     val columns = weeks.maxOfOrNull { (_, week) -> Days.indices.maxOf { periodCount(week, it) } } ?: DEFAULT_PERIODS
     var marks by remember(year) { mutableStateOf(loadMarks(context, year)) }
     var pen by remember { mutableStateOf(0) }
+    val all = remember(year, schools) { Weeks(context, year, schools) }
     fun keep(new: Marks) { marks = new; saveMarks(context, year, new) }
 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
       ProvideTextStyle(TextStyle(textAlign = TextAlign.Center)) {
-        Row(Modifier.height(40.dp)) {
+        Row(Modifier.height(40.dp).tableCorners(true, false)) {
             Cell(1.3f) { T("روز", Modifier.fillMaxWidth(), 12, Accent) }
             for (i in 1..columns) Cell(1f) { T("زنگ $i", Modifier.fillMaxWidth(), 11, Accent) }
         }
         Days.forEachIndexed { day, name ->
             // A row grows when two schools use the same period
-            Row(Modifier.height(IntrinsicSize.Min).heightIn(min = 58.dp)) {
+            Row(Modifier.height(IntrinsicSize.Min).heightIn(min = 58.dp).tableCorners(false, day == Days.lastIndex)) {
                 Cell(1.3f) { T(name, Modifier.fillMaxWidth(), 12, Accent) }
                 for (i in 0 until columns) {
                   // A period with no class in any school is shaded
@@ -373,10 +398,16 @@ private fun AllSchoolsTimetable(year: Int, schools: List<String>, schoolFirst: B
                   }
                   // Cells react only while a pen or the eraser is chosen
                   val tap = if (pen == 0) Modifier else Modifier.clickable { keep(marks.tapped(key, pen)) }
-                  Cell(1f, fill, tap) {
+                  val clash = weeks.any { (school, week) ->
+                      i < periodCount(week, day) && week.optString("c${day}_$i").isNotEmpty() &&
+                          all.clashes(school, day, i).isNotEmpty()
+                  }
+                  val frame = if (clash) Modifier.border(2.dp, Color.Red) else Modifier
+                  Cell(1f, fill, tap.then(frame)) {
                     // Long school names wrap, so every line is centred
                     ProvideTextStyle(TextStyle(textAlign = TextAlign.Center)) {
                         Column(Modifier.fillMaxWidth()) {
+                            if (clash) T("⚠", Modifier.fillMaxWidth(), 11, Color.Red)
                             weeks.forEach { (school, week) ->
                                 val className = if (i < periodCount(week, day)) week.optString("c${day}_$i") else ""
                                 if (className.isNotEmpty()) {
@@ -407,12 +438,17 @@ private fun AllSchoolsTimetable(year: Int, schools: List<String>, schoolFirst: B
 
 // Days are rows; in RTL the day name is on the right and the + column on the left
 @Composable
-private fun Timetable(year: Int, school: String, classes: List<String>, history: History) {
+private fun Timetable(year: Int, school: String, schools: List<String>, bellsOpen: Boolean,
+                      classes: List<String>, history: History) {
     val context = LocalContext.current
     val key = weekKey(year, school)
     var changes by remember { mutableStateOf(0) }
     var picking by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var removing by remember { mutableStateOf<Int?>(null) }
+    // The question asked before a lesson that collides with another school is saved
+    var warning by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
+    // Read again after the bell times dialog closes
+    val all = remember(year, schools, bellsOpen, history.version) { Weeks(context, year, schools) }
     val week = remember(changes, history.version, classes) { loadWeek(context, key) }
     val columns = Days.indices.maxOf { periodCount(week, it) }
     val previous = weekKey(year - 1, school)
@@ -458,14 +494,14 @@ private fun Timetable(year: Int, school: String, classes: List<String>, history:
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
         // Shown only when some day has an added period
         val removable = columns > DEFAULT_PERIODS
-        Row(Modifier.height(40.dp)) {
+        Row(Modifier.height(40.dp).tableCorners(true, false)) {
             if (removable) Cell(0.8f) {}
             Cell(1.3f) { T("روز", size = 12, color = Accent) }
             for (i in 1..columns) Cell(1f) { T("زنگ $i", size = 11, color = Accent) }
             Cell(0.8f) {}
         }
         Days.forEachIndexed { day, name ->
-            Row(Modifier.height(58.dp)) {
+            Row(Modifier.height(58.dp).tableCorners(false, day == Days.lastIndex)) {
                 if (removable) Cell(0.8f) {
                     val count = periodCount(week, day)
                     if (count > DEFAULT_PERIODS) RemoveButton("حذف آخرین زنگ $name") {
@@ -475,7 +511,10 @@ private fun Timetable(year: Int, school: String, classes: List<String>, history:
                 }
                 Cell(1.3f) { T(name, size = 12, color = Accent) }
                 for (i in 0 until columns) {
-                    if (i < periodCount(week, day)) Cell(1f) {
+                    val clashes = all.clashes(school, day, i)
+                    val frame = if (clashes.isNotEmpty() && i < periodCount(week, day) &&
+                        week.optString("c${day}_$i").isNotEmpty()) Modifier.border(2.dp, Color.Red) else Modifier
+                    if (i < periodCount(week, day)) Cell(1f, modifier = frame) {
                         Box(Modifier.fillMaxSize().clickable { picking = day to i }, Alignment.Center) {
                             val className = week.optString("c${day}_$i")
                             // A lesson's own name wins over the class's
@@ -485,6 +524,13 @@ private fun Timetable(year: Int, school: String, classes: List<String>, history:
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     T(className, size = 11)
                                     if (subject.isNotEmpty()) T(subject, size = 9, color = Accent)
+                                    // An empty period shows, faded, who already has this time
+                                    if (className.isEmpty()) clashes.firstOrNull()?.let { busy ->
+                                        Column(Modifier.alpha(0.4f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                            T(shortSchool(busy.school), size = 10, lines = 1)
+                                            T(busy.className + if (clashes.size > 1) " …" else "", size = 9, lines = 1)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -547,16 +593,30 @@ private fun Timetable(year: Int, school: String, classes: List<String>, history:
                         saveWeek(context, key, w)
                         return true
                     }
-                    if (old != new && write(old, new)) {
-                        history.add { _, forward -> if (forward) write(old, new) else write(new, old) }
+                    fun save() {
+                        if (old != new && write(old, new)) {
+                            history.add { _, forward -> if (forward) write(old, new) else write(new, old) }
+                        }
+                        changes++
+                        picking = null
                     }
-                    changes++
-                    picking = null
+                    // Only a newly chosen class is asked about, not a change of its lesson's name
+                    val clashes = if (new.first.isEmpty() || new.first == old.first) emptyList()
+                        else all.clashes(school, day, i)
+                    if (clashes.isEmpty()) save() else {
+                        val others = clashes.joinToString(" و ") {
+                            "${shortSchool(it.school)} (${it.className}، زنگ ${it.period + 1})"
+                        }
+                        warning = "${Days[day]}، زنگ ${i + 1} هم‌زمان در $others کلاس دارید. ثبت شود؟" to ::save
+                    }
                 }
             },
             dismissButton = { CancelButton { picking = null } }
         )
     }
+
+    // Cancelling goes back to the class picker
+    warning?.let { (text, save) -> ConfirmDialog(text, { warning = null }, save) }
 }
 
 @Composable

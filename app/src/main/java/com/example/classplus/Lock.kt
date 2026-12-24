@@ -113,14 +113,14 @@ internal fun LockScreen() {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(32.dp),
                     Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
                     Spacer(Modifier.height(48.dp))
-                    T("‎Class+‎", size = 22, color = Accent)
+                    T("کلاس+", size = 22, color = Accent)
                     if (!forgot) {
                         Secret("رمز ورود", password) { password = it; error = "" }
                         Pill("ورود", Modifier.fillMaxWidth(), password.isNotEmpty()) {
                             val problem = AppLock.check(context, password)
                             if (problem == null) AppLock.locked = false else error = problem
                         }
-                        TextButton({ forgot = true; error = "" }) { T("رمز را فراموش کرده‌ام", size = 13, color = Accent) }
+                        TextButton({ forgot = true; error = "" }) { T("رمز را فراموش کرده‌ام.", size = 13, color = Accent) }
                     } else {
                         if (guard.isDeviceSecure) Pill("باز کردن با قفل گوشی", Modifier.fillMaxWidth()) {
                             @Suppress("DEPRECATION")

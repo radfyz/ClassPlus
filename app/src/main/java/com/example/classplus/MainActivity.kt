@@ -128,7 +128,9 @@ class MainActivity : ComponentActivity() {
                 surfaceContainerLow = HeaderFill, onSurface = Ink, onBackground = Ink,
                 // Dialogs and menus are tinted with this; unset, it stays Material's purple.
                 // Over PageBg in the dark look this gives a neutral 0xFF20201F.
-                surfaceTint = themed(0xFF7A7A72, 0xFFFFFFFF))) {
+                surfaceTint = themed(0xFF7A7A72, 0xFFFFFFFF)),
+                // Text boxes and menus take this shape
+                shapes = Shapes(extraSmall = RoundedCornerShape(16.dp))) {
                 CompositionLocalProvider(
                     LocalLayoutDirection provides LayoutDirection.Rtl,
                     LocalTextStyle provides TextStyle(fontFamily = Vazir)
@@ -146,6 +148,38 @@ internal fun T(text: String, modifier: Modifier = Modifier, size: Int = 15, colo
                lines: Int = Int.MAX_VALUE) =
     Text(styled(text), modifier, color = color, fontSize = size.sp, fontFamily = Vazir,
         maxLines = lines, overflow = TextOverflow.Ellipsis)
+
+// Excel file: a rounded sheet with a folded corner and an X
+@Composable
+private fun FileIcon() {
+    val color = Accent
+    Canvas(Modifier.size(width = 18.dp, height = 20.dp)) {
+        // Drawn on an 18 x 20 grid
+        val u = size.width / 18f
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(1.8.dp.toPx(),
+            cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+        val sheet = androidx.compose.ui.graphics.Path().apply {
+            moveTo(4f * u, 1f * u)
+            lineTo(11f * u, 1f * u)
+            lineTo(17f * u, 7f * u)
+            lineTo(17f * u, 16f * u)
+            quadraticBezierTo(17f * u, 19f * u, 14f * u, 19f * u)
+            lineTo(4f * u, 19f * u)
+            quadraticBezierTo(1f * u, 19f * u, 1f * u, 16f * u)
+            lineTo(1f * u, 4f * u)
+            quadraticBezierTo(1f * u, 1f * u, 4f * u, 1f * u)
+            close()
+            // The folded corner
+            moveTo(11f * u, 1f * u)
+            lineTo(11f * u, 5f * u)
+            quadraticBezierTo(11f * u, 7f * u, 13f * u, 7f * u)
+            lineTo(17f * u, 7f * u)
+        }
+        drawPath(sheet, color, style = stroke)
+        drawLine(color, Offset(6f * u, 9.5f * u), Offset(12f * u, 15.5f * u), stroke.width, StrokeCap.Round)
+        drawLine(color, Offset(12f * u, 9.5f * u), Offset(6f * u, 15.5f * u), stroke.width, StrokeCap.Round)
+    }
+}
 
 // Two lines: long on top, shorter below, both ending at the right (not mirrored in RTL)
 @Composable
@@ -310,7 +344,7 @@ fun App(resumes: Int) {
                     "roster" -> Roster(drafts, history) { leaveRoster() }
                         "grades" -> Gradebook(drafts, history, { rosterBack = "grades"; page = "roster" },
                             target, { target = null }) { page = "" }
-                        else -> Attendance(drafts, history) { page = "" }
+                        else -> Attendance(drafts, history, { rosterBack = page; page = "roster" }) { page = "" }
                     }
                 }
             }
@@ -321,8 +355,7 @@ fun App(resumes: Int) {
     // In RTL the drawer slides in from the right
     ModalNavigationDrawer(drawerState = drawer, drawerContent = {
         ModalDrawerSheet {
-            T("‎Class+‎", Modifier.padding(20.dp), 22, Accent)
-            HorizontalDivider()
+            T("کلاس+", Modifier.padding(20.dp), 22, Accent)
             NavigationDrawerItem(
                 icon = { GridIcon(false) }, label = { T("برنامهٔ هفتگی") }, selected = false,
                 onClick = { page = "schedule" }
@@ -351,7 +384,8 @@ fun App(resumes: Int) {
                 onClick = { report = true }
             )
             HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), 0.5.dp, SoftLine)
-            T("موارد اخیر", Modifier.padding(horizontal = 28.dp, vertical = 4.dp), 12, Accent)
+            // 16 dp: the same right edge as the menu icons above
+            T("موارد اخیر", Modifier.padding(start = 16.dp, end = 28.dp, top = 4.dp, bottom = 4.dp), 12, Accent)
             RecentList(Modifier.weight(1f)) { recent ->
                 // The pages show the saved school and class, so choose the entry's first
                 if (recent.school.isNotEmpty()) {
@@ -370,7 +404,7 @@ fun App(resumes: Int) {
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
             Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton({ scope.launch { drawer.open() } }) { MenuIcon() }
-                T("‎Class+‎", Modifier.weight(1f).wrapContentWidth(), 20)
+                T("کلاس+", Modifier.weight(1f).wrapContentWidth(), 20)
                 var menu by remember { mutableStateOf(false) }
                 var settings by rememberSaveable { mutableStateOf(false) }
                 var help by remember { mutableStateOf(false) }
@@ -388,7 +422,7 @@ fun App(resumes: Int) {
                 if (about) InfoDialog("دربارهٔ برنامه", listOf("ClassPlus",
                     "نسخه: " + context.packageManager.getPackageInfo(context.packageName, 0).versionName)) { about = false }
                 Box {
-                    TextButton({ menu = true }) { T("⋮", size = 24) }
+                    TextButton({ menu = true }) { T("⋮", size = 24, color = Ink) }
                     // As on a 720 x 1600 screenshot: a fixed width; the height grows with the items up to a maximum
                     val screen = LocalConfiguration.current
                     DropdownMenu(menu, { menu = false },
@@ -806,11 +840,24 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
                 T("ابتدا مدرسه و کلاس را انتخاب کنید.", color = Accent)
             }
         } else if (tab == 1) {
-            Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp)) {
-                T("ستون‌های فایل: کد ملی، نام، نام خانوادگی.")
-                TextButton({
+            Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                T("ستون‌های فایل:", Modifier.padding(bottom = 8.dp))
+                // A small sample of the sheet, in the order a right-to-left sheet shows it
+                listOf(listOf("کد ملی", "نام", "نام خانوادگی"), listOf("۱۰ رقم", "علی", "رضایی")).forEachIndexed { r, cells ->
+                    Row(Modifier.fillMaxWidth().height(34.dp).tableCorners(r == 0, r == 1)) {
+                        cells.forEach { Cell(1f, if (r == 0) HeaderFill else Color.Transparent) { T(it, size = 13) } }
+                    }
+                }
+                T("ردیف عنوان اختیاری است.", Modifier.padding(top = 16.dp))
+                Button({
                     picker.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/octet-stream"))
-                }, contentPadding = PaddingValues(vertical = 8.dp)) { T("باز کردن فایل اکسل", size = 17, color = Accent) }
+                }, Modifier.fillMaxWidth().padding(top = 8.dp).height(48.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = ButtonFill, contentColor = Ink)) {
+                    FileIcon()
+                    Spacer(Modifier.width(10.dp))
+                    T("باز کردن فایل اکسل", size = 17)
+                }
             }
         } else {
             if (!typing) BoxWithConstraints(Modifier.fillMaxWidth().height(44.dp)
@@ -824,7 +871,7 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
                     T("بدون کد ملی", size = 13)
                 }
             }
-            Row(Modifier.padding(horizontal = 8.dp).padding(top = 4.dp).height(44.dp).background(HeaderFill)) {
+            Row(Modifier.padding(horizontal = 8.dp).padding(top = 4.dp).height(44.dp).tableCorners(true, rows.isEmpty()).background(HeaderFill)) {
                 Cell(0.6f) { T("ردیف", size = 13) }
                 if (!noCode) Cell(1.5f) { T("کد ملی", size = 13) }
                 Cell(1f) { T("نام", size = 13) }
@@ -836,7 +883,7 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
                     val marked = removing == i
                     val fill = if (marked) Accent else Color.Transparent
                     val ink = if (!marked) Ink else if (Accent.luminance() > 0.3f) Color.Black else Color.White
-                    Row(Modifier.height(48.dp)) {
+                    Row(Modifier.height(48.dp).tableCorners(false, i == rows.lastIndex)) {
                         Cell(0.6f, fill,
                             if (locked) Modifier else Modifier.combinedClickable(
                                 onLongClickLabel = "حذف ردیف", onLongClick = { removing = i }, onClick = {})
@@ -944,7 +991,8 @@ internal fun PickerBox(names: List<String>, selected: String, title: String, add
     LaunchedEffect(expanded) { if (!expanded) { adding = false; name = "" } }
 
     BackHandler(expanded) { collapse() }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp).border(0.5.dp, SoftLine)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp)
+        .clip(RoundedCornerShape(16.dp)).border(0.5.dp, SoftLine, RoundedCornerShape(16.dp))) {
         Row(Modifier.fillMaxWidth().clickable { if (expanded) collapse() else OpenPicker.current = me }.padding(14.dp),
             verticalAlignment = Alignment.CenterVertically) {
             T(selected.ifEmpty { title }, Modifier.weight(1f))
@@ -981,7 +1029,7 @@ internal fun PickerBox(names: List<String>, selected: String, title: String, add
                     BasicTextField(
                         name, { name = it },
                         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
-                            .background(HeaderFill).padding(12.dp).focusRequester(requester),
+                            .background(HeaderFill, RoundedCornerShape(16.dp)).padding(12.dp).focusRequester(requester),
                         singleLine = true,
                         textStyle = TextStyle(color = Ink, fontFamily = Vazir, fontSize = 15.sp),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -1005,6 +1053,15 @@ internal fun PickerBox(names: List<String>, selected: String, title: String, add
             }
         }
     }
+}
+
+// Rounds the outer corners of a table: on its first row the top ones, on its last row the bottom ones
+internal fun Modifier.tableCorners(top: Boolean, bottom: Boolean): Modifier {
+    if (!top && !bottom) return this
+    val t = if (top) 12.dp else 0.dp
+    val b = if (bottom) 12.dp else 0.dp
+    val shape = RoundedCornerShape(topStart = t, topEnd = t, bottomStart = b, bottomEnd = b)
+    return clip(shape).border(0.5.dp, SoftLine, shape)
 }
 
 @Composable

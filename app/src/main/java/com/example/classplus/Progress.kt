@@ -51,9 +51,9 @@ private fun ProgressCell(width: Dp, fill: Color = Color.Transparent, content: @C
 // One line of the table: the number, the name and the change stay put, the exams scroll together.
 // `unit` is one weight of the gradebook's table, whose columns are 0.5, 2, 1 and 0.8.
 @Composable
-private fun ProgressRow(unit: Dp, scroll: ScrollState, fill: Color, number: @Composable () -> Unit,
+private fun ProgressRow(unit: Dp, scroll: ScrollState, fill: Color, corners: Modifier, number: @Composable () -> Unit,
                         name: @Composable () -> Unit, cells: @Composable () -> Unit, change: @Composable () -> Unit) =
-    Row(Modifier.height(IntrinsicSize.Min).heightIn(min = 52.dp)) {
+    Row(Modifier.height(IntrinsicSize.Min).heightIn(min = 52.dp).then(corners)) {
         ProgressCell(unit * 0.5f, fill, number)
         ProgressCell(unit * 2f, fill, name)
         Row(Modifier.weight(1f).fillMaxHeight().horizontalScroll(scroll)) { cells() }
@@ -96,13 +96,13 @@ internal fun ProgressScreen(heading: String, subject: String, all: List<Exam>, s
                     }
                 }
             }
-            ProgressRow(unit, scroll, HeaderFill, { T("ردیف", size = 11) }, { T("دانش‌آموز", size = 12) }, {
+            ProgressRow(unit, scroll, HeaderFill, Modifier.tableCorners(true, students.isEmpty()), { T("ردیف", size = 11) }, { T("دانش‌آموز", size = 12) }, {
                 exams.forEach { ProgressCell(column, HeaderFill) { T(it.title.ifEmpty { showDate(it.date) }, size = 11) } }
             }, { T("روند", size = 11) })
             LazyColumn(Modifier.weight(1f)) {
                 itemsIndexed(students) { row, s ->
                     val values = exams.map { e -> e.scores[s.code]?.toDoubleOrNull()?.let { it / e.max * 20 } }
-                    ProgressRow(unit, scroll, Color.Transparent, { T(faNumber(row + 1)) },
+                    ProgressRow(unit, scroll, Color.Transparent, Modifier.tableCorners(false, row == students.lastIndex), { T(faNumber(row + 1)) },
                         { T("${s.first} ${s.last}", size = 13) }, {
                         exams.forEachIndexed { i, e ->
                             val v = values[i]

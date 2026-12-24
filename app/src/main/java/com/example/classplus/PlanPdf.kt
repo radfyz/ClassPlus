@@ -57,9 +57,19 @@ internal fun sharePlanPdf(context: Context, plan: Plan) {
     }
 
     val items = plan.items.associateBy { it.id }
-    val row = (822f - top - 22f) / (MONTHS.size * 2 * plan.perWeek)
+    // An exam-only last month takes one short band, so the other months get taller rows
+    val examsOnly = !plan.khordad && plan.items.none { it.id / 100 == MONTHS.lastIndex.toLong() }
+    val band = 30f
+    val row = (822f - top - 22f - if (examsOnly) band else 0f) /
+        ((MONTHS.size - if (examsOnly) 1 else 0) * 2 * plan.perWeek)
     var y = top + 22f
     MONTHS.forEachIndexed { m, month ->
+        if (examsOnly && m == MONTHS.lastIndex) {
+            cell(520f, y, 55f, band, month, 11f, grey, 1.2f)
+            cell(20f, y, 500f, band, "آزمون‌های پایان سال", 11f, Color.YELLOW, 1.2f)
+            y += band
+            return@forEachIndexed
+        }
         val monthHeight = row * plan.perWeek * 2
         cell(520f, y, 55f, monthHeight, month, 11f, grey, 1.2f)
         for (pair in 0..1) {

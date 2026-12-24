@@ -219,7 +219,7 @@ private fun Message(text: String) =
 
 // The empty-class message; only the words "class list" are a link to that page
 @Composable
-private fun RosterHint(open: () -> Unit) {
+internal fun RosterHint(open: () -> Unit) {
     val link = "لیست کلاسی"
     val message = "ابتدا در «$link» دانش‌آموزان این کلاس را ثبت کنید."
     val start = message.indexOf(link)
@@ -442,7 +442,7 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
             items(found, key = { it.value.code }) { (i, s) ->
                 val value = scores[s.code] ?: ""
                 val absent = value == ABSENT
-                Row(Modifier.height(52.dp)) {
+                Row(Modifier.height(52.dp).tableCorners(s.code == found.first().value.code, s.code == found.last().value.code)) {
                     Cell(0.5f) { T(faNumber(i + 1)) }
                     Cell(2f) {
                         // A tap on the name opens the score keys and the camera
