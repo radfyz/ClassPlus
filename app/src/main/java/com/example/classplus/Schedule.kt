@@ -302,8 +302,9 @@ fun Schedule(drafts: MutableMap<String, ClassList>, history: History, close: () 
 }
 
 @Composable
-private fun Option(label: String, checked: Boolean, change: (Boolean) -> Unit) = Row(
-    Modifier.fillMaxWidth().height(48.dp).toggleable(checked, role = Role.Checkbox, onValueChange = change),
+private fun Option(label: String, checked: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) = Row(
+    Modifier.fillMaxWidth().height(48.dp).alpha(if (enabled) 1f else 0.4f)
+        .toggleable(checked, enabled = enabled, role = Role.Checkbox, onValueChange = change),
     verticalAlignment = Alignment.CenterVertically
 ) {
     TickBox(checked)
@@ -561,7 +562,8 @@ private fun Timetable(year: Int, school: String, classes: List<String>, history:
             onDismissRequest = { picking = null },
             title = { T("${Days[day]}، زنگ ${i + 1}", size = 17) },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
+                // A set height, so the dialog never changes size; the rest scrolls inside it
+                Column(Modifier.height(420.dp).verticalScroll(rememberScrollState())) {
                     if (classes.isEmpty()) T("اول از بالای همین صفحه کلاس بسازید.")
                     (classes + "").forEach {
                         Row(Modifier.fillMaxWidth().clickable { chosen = it }, verticalAlignment = Alignment.CenterVertically) {
@@ -571,25 +573,26 @@ private fun Timetable(year: Int, school: String, classes: List<String>, history:
                     }
                     // Always shown, so the dialog keeps its height
                     Field("درس این زنگ (اختیاری)", own, chosen.isNotEmpty()) { own = it }
-                    if (chosen.isNotEmpty()) Option("یک هفته در میان", fortnightly) { fortnightly = it }
-                    if (chosen.isNotEmpty() && fortnightly) {
+                    val enabled = chosen.isNotEmpty()
+                    Option("یک هفته در میان", fortnightly, enabled) { fortnightly = it }
+                    if (fortnightly) Column(Modifier.alpha(if (enabled) 1f else 0.4f)) {
                         T("$coming برگزار می‌شود؟", size = 13, color = Accent)
                         listOf(true to "بله", false to "نه، هفتهٔ بعدش").forEach { (value, label) ->
-                            Row(Modifier.fillMaxWidth().clickable { thisWeek = value },
+                            Row(Modifier.fillMaxWidth().clickable(enabled = enabled) { thisWeek = value },
                                 verticalAlignment = Alignment.CenterVertically) {
-                                RadioDot(thisWeek == value) { thisWeek = value }
+                                RadioDot(thisWeek == value) { if (enabled) thisWeek = value }
                                 T(label)
                             }
                         }
                         T("هفتهٔ دیگر در این زنگ", size = 13, color = Accent)
                         (listOf("") + classes).forEach {
-                            Row(Modifier.fillMaxWidth().clickable { other = it },
+                            Row(Modifier.fillMaxWidth().clickable(enabled = enabled) { other = it },
                                 verticalAlignment = Alignment.CenterVertically) {
-                                RadioDot(other == it) { other = it }
+                                RadioDot(other == it) { if (enabled) other = it }
                                 T(it.ifEmpty { "بدون کلاس" })
                             }
                         }
-                        if (other.isNotEmpty()) Field("درس هفتهٔ دیگر (اختیاری)", otherOwn) { otherOwn = it }
+                        Field("درس هفتهٔ دیگر (اختیاری)", otherOwn, enabled && other.isNotEmpty()) { otherOwn = it }
                     }
                 }
             },
