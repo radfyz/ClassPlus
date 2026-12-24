@@ -77,7 +77,7 @@ internal fun MarkBar(marks: Marks, pen: Int, choose: (Int) -> Unit, change: (Int
                 verticalAlignment = Alignment.CenterVertically) {
                 // Same button, size and chosen ring as the eraser
                 CircleButton(true, marks.labels[mark - 1], { choose(if (pen == mark) 0 else mark) }) { ink ->
-                    drawCircle(Color(markColor(marks.colors[mark - 1], !Look.light)))
+                    drawCircle(Color(markColor(marks.colors[mark - 1], !Look.light)), radius = 240f, center = Offset(240f, 240f))
                     if (pen == mark) drawCircle(ink, radius = 230f, center = Offset(240f, 240f), style = Stroke(20f))
                 }
                 Spacer(Modifier.width(10.dp))

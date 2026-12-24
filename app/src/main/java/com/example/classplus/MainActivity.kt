@@ -43,6 +43,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -831,19 +832,23 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
             }
             LazyColumn(Modifier.weight(1f).padding(horizontal = 8.dp).onFocusChanged { cellFocused = it.hasFocus }) {
                 itemsIndexed(rows) { i, s ->
+                    // The whole row takes the theme colour while its delete question is open
+                    val marked = removing == i
+                    val fill = if (marked) Accent else Color.Transparent
+                    val ink = if (!marked) Ink else if (Accent.luminance() > 0.3f) Color.Black else Color.White
                     Row(Modifier.height(48.dp)) {
-                        Cell(0.6f, if (removing == i) ButtonFill else Color.Transparent,
+                        Cell(0.6f, fill,
                             if (locked) Modifier else Modifier.combinedClickable(
                                 onLongClickLabel = "حذف ردیف", onLongClick = { removing = i }, onClick = {})
-                        ) { T(faNumber(i + 1)) }
-                        if (!noCode) Cell(1.5f) {
-                            Input(s.nationalCode, locked, KeyboardType.Number) { v ->
+                        ) { T(faNumber(i + 1), color = ink) }
+                        if (!noCode) Cell(1.5f, fill) {
+                            Input(s.nationalCode, locked, KeyboardType.Number, ink) { v ->
                                 val code = latinDigits(v).filter { it.isDigit() }.take(10)
                                 if (code != s.nationalCode) { current.record("$i:code"); rows[i] = s.copy(code = code) }
                             }
                         }
-                        Cell(1f) { Input(s.first, locked) { current.record("$i:first"); rows[i] = s.copy(first = it) } }
-                        Cell(1.3f) { Input(s.last, locked) { current.record("$i:last"); rows[i] = s.copy(last = it) } }
+                        Cell(1f, fill) { Input(s.first, locked, color = ink) { current.record("$i:first"); rows[i] = s.copy(first = it) } }
+                        Cell(1.3f, fill) { Input(s.last, locked, color = ink) { current.record("$i:last"); rows[i] = s.copy(last = it) } }
                     }
                 }
                 if (!locked) item {
@@ -1009,10 +1014,11 @@ internal fun RowScope.Cell(weight: Float, fill: Color = Color.Transparent, modif
         Alignment.Center) { ProvideTextStyle(TextStyle(textAlign = TextAlign.Center)) { content() } }
 
 @Composable
-private fun Input(value: String, locked: Boolean, type: KeyboardType = KeyboardType.Text, change: (String) -> Unit) =
+private fun Input(value: String, locked: Boolean, type: KeyboardType = KeyboardType.Text,
+                  color: Color = Ink, change: (String) -> Unit) =
     BasicTextField(
         value, change, Modifier.fillMaxWidth(), readOnly = locked, singleLine = true,
-        textStyle = TextStyle(color = Ink, fontFamily = Vazir, fontSize = 13.sp, textAlign = TextAlign.Center),
+        textStyle = TextStyle(color = color, fontFamily = Vazir, fontSize = 13.sp, textAlign = TextAlign.Center),
         keyboardOptions = KeyboardOptions(keyboardType = type),
         cursorBrush = SolidColor(Accent),
         visualTransformation = VisualTransformation { TransformedText(styled(it.text), OffsetMapping.Identity) }

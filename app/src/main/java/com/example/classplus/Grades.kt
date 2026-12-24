@@ -415,8 +415,11 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
             if (exists) TrashButton { ask = "delete" }
         }
         SearchBox(query) { query = it }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-          Box(Modifier.weight(1f)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(48.dp)) {
+          // Middle of the score column, measured from the left edge: the same weights as the table below
+          val scoreCentre = maxWidth * ((0.8f + 1f / 2) / (0.5f + 2f + 1f + 0.8f))
+          // Start is the right side in RTL
+          Box(Modifier.align(Alignment.CenterStart)) {
             TextButton({ menu = true }) { T("مرتب‌سازی: ${sort.title} ▼", size = 13) }
             DropdownMenu(menu, { menu = false }) {
                 Sort.values().filter { it != Sort.CODE || showCode }.forEach { option ->
@@ -425,12 +428,14 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
                 }
             }
           }
-          IconButton({ focus.clearFocus(); hideScores = !hideScores }) { EyeIcon(hideScores) }
-          if (exists) Row(Modifier.height(48.dp).toggleable(codeChecked, role = Role.Checkbox, onValueChange = setShowCode)
+          // The button is 48 dp wide, so its middle is 24 dp in from its edge
+          IconButton({ focus.clearFocus(); hideScores = !hideScores },
+              Modifier.align(Alignment.CenterEnd).padding(end = scoreCentre - 24.dp)) { EyeIcon(hideScores) }
+          if (exists) Row(Modifier.align(Alignment.CenterEnd).height(48.dp).toggleable(codeChecked, role = Role.Checkbox, onValueChange = setShowCode)
               .padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
               TickBox(codeChecked)
-              Spacer(Modifier.width(10.dp))
-              T("نمایش کد ملی", size = 13)
+              Spacer(Modifier.width(8.dp))
+              T("کد ملی", size = 13)
           }
         }
         LazyColumn(Modifier.weight(1f).padding(horizontal = 8.dp), state = listState) {

@@ -242,12 +242,17 @@ fun Schedule(drafts: MutableMap<String, ClassList>, history: History, close: () 
             TextButton({ year-- }) { T("▶", color = Accent) }
             Box(Modifier.weight(1f), Alignment.Center) { T(label) }
             TextButton({ year++ }) { T("◀", color = Accent) }
-            share()
+            // The share button is one row down; its width stays so the year and arrows do not move
+            Spacer(Modifier.width(48.dp))
         }
         val school = selection.school
         val className = selection.className
-        if (!allSchools && school.isNotEmpty() && className.isNotEmpty()) key(year, school, className, subjects) {
-            SubjectButton(year, school, className) { subjects++ }
+        // The share button faces the lesson name, at the left edge (the end in RTL)
+        if (!allSchools && school.isNotEmpty()) Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+            if (className.isNotEmpty()) Box(Modifier.align(Alignment.Center).padding(horizontal = 48.dp)) {
+                key(year, school, className, subjects) { SubjectButton(year, school, className) { subjects++ } }
+            }
+            Box(Modifier.align(Alignment.CenterEnd)) { share() }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (allSchools) AllSchoolsTimetable(year, selection.schools, schoolFirst, schoolOnly) {
