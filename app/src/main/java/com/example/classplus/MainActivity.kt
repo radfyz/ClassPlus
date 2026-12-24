@@ -607,6 +607,30 @@ class Selection(private val context: Context, private val drafts: MutableMap<Str
 class ClassList(var key: String, saved: List<Student>) {
     val rows = mutableStateListOf<Student>().apply { addAll(saved.ifEmpty { listOf(Student()) }) }
     var locked by mutableStateOf(saved.isNotEmpty())
+
+    // Undo/redo of the table since it was last saved
+    val past = mutableStateListOf<List<Student>>()
+    val future = mutableStateListOf<List<Student>>()
+    private var lastCell: String? = null
+
+    // Call before a change; typing on in the same cell stays one step
+    fun record(cell: String? = null) {
+        if (cell == null || cell != lastCell) past.add(rows.toList())
+        lastCell = cell
+        future.clear()
+    }
+
+    fun undo() = step(past, future)
+    fun redo() = step(future, past)
+    fun forget() { past.clear(); future.clear(); lastCell = null }
+
+    private fun step(from: MutableList<List<Student>>, to: MutableList<List<Student>>) {
+        if (from.isEmpty()) return
+        to.add(rows.toList())
+        rows.clear()
+        rows.addAll(from.removeAt(from.lastIndex))
+        lastCell = null
+    }
 }
 
 @Composable
@@ -632,6 +656,7 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
 
     // Puts the file's students in the list; nothing is saved until the tick is pressed
     fun addImported(found: List<Student>, replace: Boolean) {
+        current?.record()
         if (replace) rows.clear()
         val codes = rows.map { it.code }.toSet()
         val new = found.filter { it.code.isBlank() || it.code !in codes }
@@ -713,17 +738,23 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
                         Cell(0.6f) { T(faNumber(i + 1)) }
                         Cell(1.5f) {
                             Input(s.code, locked, KeyboardType.Number) { v ->
-                                rows[i] = s.copy(code = latinDigits(v).filter { it.isDigit() }.take(10))
+                                val code = latinDigits(v).filter { it.isDigit() }.take(10)
+                                if (code != s.code) { current.record("$i:code"); rows[i] = s.copy(code = code) }
                             }
                         }
-                        Cell(1f) { Input(s.first, locked) { rows[i] = s.copy(first = it) } }
-                        Cell(1.3f) { Input(s.last, locked) { rows[i] = s.copy(last = it) } }
+                        Cell(1f) { Input(s.first, locked) { current.record("$i:first"); rows[i] = s.copy(first = it) } }
+                        Cell(1.3f) { Input(s.last, locked) { current.record("$i:last"); rows[i] = s.copy(last = it) } }
                     }
                 }
                 if (!locked) item {
                     Box(Modifier.fillMaxWidth().padding(12.dp), Alignment.Center) {
-                        Box(Modifier.size(48.dp).background(ButtonFill, CircleShape).clickable { rows.add(Student()) }, Alignment.Center) {
-                            T("+", size = 26, color = Ink)
+                        // Undo on the left and redo on the right of the plus, also in the RTL layout
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                ArrowButton(false, current.past.isNotEmpty()) { current.undo() }
+                                CircleButton(true, "افزودن ردیف", { current.record(); rows.add(Student()) }) { plusIcon(it) }
+                                ArrowButton(true, current.future.isNotEmpty()) { current.redo() }
+                            }
                         }
                     }
                 }
@@ -743,7 +774,7 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
                         repeated -> toast("کد ملی تکراری وجود دارد.")
                         else -> {
                             rows.clear(); rows.addAll(list)
-                            save(context, current.key, list); setLocked(true); toast("ثبت شد.")
+                            save(context, current.key, list); current.forget(); setLocked(true); toast("ثبت شد.")
                         }
                     }
                 }

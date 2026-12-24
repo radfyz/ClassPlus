@@ -116,25 +116,17 @@ class History {
 internal fun UndoRedo(history: History, selection: Selection) =
     // Arrows keep their usual sides even in the RTL layout
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Row {
+        // Lines the circles up with the edge of the boxes below
+        Row(Modifier.padding(start = 8.dp)) {
             ArrowButton(false, history.canUndo) { history.undo(selection) }
             ArrowButton(true, history.canRedo) { history.redo(selection) }
         }
     }
 
+// The round undo and redo buttons, the same everywhere
 @Composable
-internal fun ArrowButton(mirrored: Boolean, enabled: Boolean, onClick: () -> Unit) = IconButton(onClick, enabled = enabled) {
-    Canvas(Modifier.size(20.dp)) {
-        val color = if (enabled) Accent else Color.DarkGray
-        fun line(x1: Float, y1: Float, x2: Float, y2: Float) {
-            fun x(v: Float) = size.width * if (mirrored) 1 - v else v
-            drawLine(color, Offset(x(x1), size.height * y1), Offset(x(x2), size.height * y2), 1.8.dp.toPx(), StrokeCap.Round)
-        }
-        line(0.12f, 0.36f, 0.36f, 0.14f); line(0.12f, 0.36f, 0.36f, 0.58f); line(0.12f, 0.36f, 0.66f, 0.36f)
-        line(0.66f, 0.36f, 0.86f, 0.5f); line(0.86f, 0.5f, 0.86f, 0.68f); line(0.86f, 0.68f, 0.66f, 0.84f)
-        line(0.66f, 0.84f, 0.4f, 0.84f)
-    }
-}
+internal fun ArrowButton(mirrored: Boolean, enabled: Boolean, onClick: () -> Unit) =
+    CircleButton(enabled, if (mirrored) "ازنو" else "واگرد", onClick) { arrowIcon(mirrored, it) }
 
 @Composable
 internal fun RemoveButton(label: String, onClick: () -> Unit) =

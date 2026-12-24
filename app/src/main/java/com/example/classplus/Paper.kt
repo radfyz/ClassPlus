@@ -231,8 +231,8 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
                                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                     // Both keep their full size even where a column is a little narrower
                                     Row(Modifier.requiredWidth(96.dp)) {
-                                        CircleButton(past.isNotEmpty(), "واگرد", { undo() }) { arrowIcon(false, it) }
-                                        CircleButton(future.isNotEmpty(), "ازنو", { redo() }) { arrowIcon(true, it) }
+                                        ArrowButton(false, past.isNotEmpty()) { undo() }
+                                        ArrowButton(true, future.isNotEmpty()) { redo() }
                                     }
                                 }
                             }
@@ -446,7 +446,7 @@ private fun FullPhoto(path: String, preview: ImageBitmap, close: () -> Unit) =
 
 // A round button: a filled circle with a thin line icon, drawn on a 480x480 grid over the circle
 @Composable
-private fun CircleButton(enabled: Boolean, label: String, onClick: () -> Unit, icon: DrawScope.(Color) -> Unit) {
+internal fun CircleButton(enabled: Boolean, label: String, onClick: () -> Unit, icon: DrawScope.(Color) -> Unit) {
     val fill = if (Look.light) Color(0xFFE9E8E4) else Color(0xFF373735)
     val ink = if (Look.light) Color(0xFF1F1F1E) else Color(0xFFF0EEE8)
     Box(Modifier.size(48.dp).clip(CircleShape).clickable(enabled = enabled, onClick = onClick)
@@ -474,8 +474,10 @@ private fun DrawScope.galleryIcon(color: Color) {
     iconLine("M153 278C165 258 179 248 193 248C222 248 236 327 275 327", color)
 }
 
+internal fun DrawScope.plusIcon(color: Color) = iconLine("M240 178V302M178 240H302", color)
+
 // Undo; redo is its mirror image
-private fun DrawScope.arrowIcon(mirrored: Boolean, color: Color) {
+internal fun DrawScope.arrowIcon(mirrored: Boolean, color: Color) {
     val shape = "M153 209L209 157M153 209L209 261M153 209H280L327 242V285L280 323H219"
     if (mirrored) scale(-1f, 1f, pivot = Offset(240f, 240f)) { iconLine(shape, color) } else iconLine(shape, color)
 }

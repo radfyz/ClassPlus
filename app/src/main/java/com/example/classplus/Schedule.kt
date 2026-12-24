@@ -511,10 +511,22 @@ private fun Timetable(year: Int, school: String, classes: List<String>, history:
             },
             confirmButton = {
                 SaveButton {
-                    val w = loadWeek(context, key)
-                    if (chosen.isEmpty()) w.remove("c${day}_$i") else w.put("c${day}_$i", chosen)
-                    if (chosen.isEmpty() || own.isBlank()) w.remove("s${day}_$i") else w.put("s${day}_$i", own.trim())
-                    saveWeek(context, key, w)
+                    val c = "c${day}_$i"
+                    val l = "s${day}_$i"
+                    val old = week.optString(c) to week.optString(l)
+                    val new = chosen to if (chosen.isEmpty()) "" else own.trim()
+                    // Writes the period only if it still holds what is being replaced
+                    fun write(from: Pair<String, String>, to: Pair<String, String>): Boolean {
+                        val w = loadWeek(context, key)
+                        if (w.optString(c) to w.optString(l) != from) return false
+                        if (to.first.isEmpty()) w.remove(c) else w.put(c, to.first)
+                        if (to.second.isEmpty()) w.remove(l) else w.put(l, to.second)
+                        saveWeek(context, key, w)
+                        return true
+                    }
+                    if (old != new && write(old, new)) {
+                        history.add { _, forward -> if (forward) write(old, new) else write(new, old) }
+                    }
                     changes++
                     picking = null
                 }
