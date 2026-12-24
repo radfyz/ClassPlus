@@ -175,7 +175,7 @@ internal fun IconPill(save: Boolean, modifier: Modifier = Modifier, enabled: Boo
 internal fun TickBox(checked: Boolean) = Canvas(Modifier.size(16.dp)) {
     val corner = CornerRadius(4.5.dp.toPx())
     if (checked) {
-        drawRoundRect(Color(0xFF2978D4), cornerRadius = corner)
+        drawRoundRect(Accent, cornerRadius = corner)
         val tick = Path().apply {
             moveTo(size.width * 0.22f, size.height * 0.50f)
             lineTo(size.width * 0.44f, size.height * 0.75f)
@@ -202,7 +202,7 @@ internal fun RadioDot(selected: Boolean, onClick: () -> Unit) = Box(
     Alignment.CenterStart) {
     Canvas(Modifier.size(18.dp)) {
         if (selected) {
-            drawCircle(Color(0xFF5598E7))
+            drawCircle(Accent)
             drawCircle(Color.White, 3.2.dp.toPx())
         } else drawCircle(Color(0xFF4D4D4B), size.minDimension / 2 - .5.dp.toPx(), style = Stroke(1.dp.toPx()))
     }

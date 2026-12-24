@@ -354,7 +354,7 @@ fun App(resumes: Int) {
                 if (help) InfoDialog("راهنما", listOf(
                     "دفتر نمره: روی اسم دانش‌آموز بزنید تا بارم‌زنی، دوربین و گالری باز شود.",
                     "بارم‌ها: نگه داشتن دکمه آن را ویرایش می‌کند.",
-                    "بارم واردشده: با یک لمس حذف می‌شود.",
+                    "بارم واردشده: برای حذف، روی آن نگه دارید.",
                     "جمع بارم: برای کپی، روی آن نگه دارید.",
                     "آمار: آیکون نمودار کنار هر آزمون.",
                     "پیشرفت: برگهٔ «دانش‌آموزان»، سپس نام دانش‌آموز.")) { help = false }
@@ -754,12 +754,18 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
 }
 
 // Expandable box for choosing or adding a name (high school, class)
+// The one picker list that is open, so opening a list closes any other
+private object OpenPicker {
+    var current by mutableStateOf<Any?>(null)
+}
+
 @Composable
 internal fun PickerBox(names: List<String>, selected: String, title: String, addLabel: String,
                       onRename: (String, String) -> Boolean, onDelete: (String) -> Unit, editable: Boolean = false, types: List<String> = emptyList(),
                       onChoose: (String) -> Unit) {
     val focus = LocalFocusManager.current
-    var expanded by remember { mutableStateOf(false) }
+    val me = remember { Any() }
+    val expanded = OpenPicker.current === me
     var adding by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var type by remember { mutableStateOf(types.firstOrNull() ?: "") }
@@ -772,7 +778,7 @@ internal fun PickerBox(names: List<String>, selected: String, title: String, add
     }
 
     fun endAdding() { adding = false; name = ""; focus.clearFocus() }
-    fun collapse() { expanded = false; endAdding() }
+    fun collapse() { OpenPicker.current = null; endAdding() }
     fun choose(item: String) {
         onChoose(item)
         collapse()
@@ -783,9 +789,12 @@ internal fun PickerBox(names: List<String>, selected: String, title: String, add
         choose(if (type.isEmpty() || item.startsWith("$type ")) item else "$type $item")
     }
 
+    // Closed because another list opened: what was being added is dropped
+    LaunchedEffect(expanded) { if (!expanded) { adding = false; name = "" } }
+
     BackHandler(expanded) { collapse() }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp).border(0.5.dp, SoftLine)) {
-        Row(Modifier.fillMaxWidth().clickable { if (expanded) collapse() else expanded = true }.padding(14.dp),
+        Row(Modifier.fillMaxWidth().clickable { if (expanded) collapse() else OpenPicker.current = me }.padding(14.dp),
             verticalAlignment = Alignment.CenterVertically) {
             T(selected.ifEmpty { title }, Modifier.weight(1f))
             T(if (expanded) "▲" else "▼", size = 11, color = Accent)
@@ -830,7 +839,11 @@ internal fun PickerBox(names: List<String>, selected: String, title: String, add
                     )
                 }
                 if (name.isEmpty()) {
-                    Box(Modifier.fillMaxWidth(), Alignment.CenterStart) { AddButton(addLabel) { adding = true } }
+                    // While adding, a worded cancel sits beside the plus, 8dp apart
+                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                        AddButton(addLabel) { adding = true }
+                        if (adding) TextButton({ endAdding() }) { T("لغو", color = Accent) }
+                    }
                 } else {
                     // In RTL the first button sits on the right
                     Row(Modifier.fillMaxWidth().padding(8.dp), Arrangement.End) {

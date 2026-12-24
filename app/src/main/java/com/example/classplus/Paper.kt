@@ -167,7 +167,8 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
                     T("عکس حذف شد", Modifier.weight(1f))
                     T("بازگردانی ↶", color = Accent)
                 }
-                // Tap a part to remove it
+                // Hold a part to remove it: it takes the theme colour and buzzes, then goes
+                var leaving by remember { mutableStateOf<Int?>(null) }
                 val scroll = rememberScrollState()
                 // Keeps the newest part in view as the list grows
                 LaunchedEffect(scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
@@ -179,9 +180,22 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
                                 for (c in 0 until 5) {
                                     val i = r * 5 + c
                                     if (c < row.size) Box(Modifier.weight(1f).height(44.dp)
-                                        .clip(RoundedCornerShape(50)).background(ButtonFill)
-                                        .clickable { change(parts.filterIndexed { j, _ -> j != i }) }, Alignment.Center) {
-                                        T(faKey(row[c]), size = 17)
+                                        .clip(RoundedCornerShape(50)).background(if (leaving == i) Accent else ButtonFill)
+                                        .combinedClickable(onLongClick = {
+                                            if (leaving == null) {
+                                                leaving = i
+                                                buzzer.strong()
+                                                val before = parts
+                                                scope.launch {
+                                                    delay(250)
+                                                    // Left alone if the list changed meanwhile
+                                                    if (parts == before) change(before.filterIndexed { j, _ -> j != i })
+                                                    leaving = null
+                                                }
+                                            }
+                                        }) {}, Alignment.Center) {
+                                        T(faKey(row[c]), size = 17, color = if (leaving != i) Color.Unspecified
+                                            else if (Look.light) Color.White else Color.Black)
                                     } else Spacer(Modifier.weight(1f))
                                     // Every box has a slot of the same width after it, with or without a plus
                                     Box(Modifier.width(18.dp), Alignment.Center) {
