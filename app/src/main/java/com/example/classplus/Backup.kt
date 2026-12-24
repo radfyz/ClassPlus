@@ -165,7 +165,7 @@ fun rememberBackupActions(): BackupActions {
     pending?.let { yes ->
         ConfirmDialog("همهٔ داده‌های فعلی با داده‌های این فایل جایگزین شوند؟", { pending = null }, yes)
     }
-    if (asking) androidx.compose.material3.AlertDialog(
+    if (asking) AlertDialog(
         onDismissRequest = { asking = false },
         text = {
             androidx.compose.foundation.layout.Row(

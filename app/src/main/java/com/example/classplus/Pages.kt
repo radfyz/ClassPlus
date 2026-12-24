@@ -262,7 +262,7 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, close: (
             }
         }
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill(if (taught) "مباحث این جلسه ✓" else "مباحث این جلسه", Modifier.weight(1f), enabled = ready) { topicsOpen = true }
+            Pill(if (taught) "عناوین تدریس‌شده ✓" else "عناوین تدریس‌شده", Modifier.weight(1f), enabled = ready) { topicsOpen = true }
             Pill("بستن", Modifier.weight(1f), onClick = close)
         }
         if (topicsOpen && ready) TopicsDialog(school, className, date, selection.classes, { target, targetDate ->

@@ -8,7 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -47,14 +48,16 @@ private fun ProgressCell(width: Dp, fill: Color = Color.Transparent, content: @C
         ProvideTextStyle(TextStyle(textAlign = TextAlign.Center)) { content() }
     }
 
-// One line of the table: the name and the change stay put, the exams scroll together
+// One line of the table: the number, the name and the change stay put, the exams scroll together.
+// `unit` is one weight of the gradebook's table, whose columns are 0.5, 2, 1 and 0.8.
 @Composable
-private fun ProgressRow(scroll: ScrollState, fill: Color, name: @Composable () -> Unit,
-                 cells: @Composable () -> Unit, change: @Composable () -> Unit) =
-    Row(Modifier.height(IntrinsicSize.Min).heightIn(min = 48.dp)) {
-        ProgressCell(120.dp, fill, name)
+private fun ProgressRow(unit: Dp, scroll: ScrollState, fill: Color, number: @Composable () -> Unit,
+                        name: @Composable () -> Unit, cells: @Composable () -> Unit, change: @Composable () -> Unit) =
+    Row(Modifier.height(IntrinsicSize.Min).heightIn(min = 52.dp)) {
+        ProgressCell(unit * 0.5f, fill, number)
+        ProgressCell(unit * 2f, fill, name)
         Row(Modifier.weight(1f).fillMaxHeight().horizontalScroll(scroll)) { cells() }
-        ProgressCell(40.dp, fill, change)
+        ProgressCell(unit * 0.8f, fill, change)
     }
 
 // Every student's scores in the exams of one subject, scaled to 20, oldest first (on the right)
@@ -62,22 +65,45 @@ private fun ProgressRow(scroll: ScrollState, fill: Color, name: @Composable () -
 internal fun ProgressScreen(heading: String, subject: String, all: List<Exam>, students: List<Student>,
                             close: () -> Unit) {
     BackHandler { close() }
+    val context = LocalContext.current
     val exams = all.filter { it.subject == subject }.sortedBy { it.date }
     val scroll = rememberScrollState()
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         T(heading, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp), 15, Accent)
         T("پیشرفت" + if (subject.isEmpty()) "" else " - $subject", Modifier.padding(16.dp), 19)
         BoxWithConstraints(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-            // A few exams share the free width; many keep their size and scroll
-            val column = maxOf(76.dp, (maxWidth - 160.dp) / maxOf(exams.size, 1))
+            // The same column widths as the gradebook; more exams are reached by scrolling
+            val unit = maxWidth / 4.3f
+            val column = unit
           Column {
-            ProgressRow(scroll, HeaderFill, { T("دانش‌آموز", size = 12) }, {
+            // Sits right above the trend column, centred on it
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Box(Modifier.width(unit * 0.8f), Alignment.Center) {
+                    ThemedShareButton { dark ->
+                        shareProgress(context,
+                            listOf(heading, "پیشرفت" + if (subject.isEmpty()) "" else " - $subject", "نمره‌ها از ۲۰"),
+                            exams.map { it.title.ifEmpty { showDate(it.date) } },
+                            students.map { s ->
+                                val values = exams.map { e -> e.scores[s.code]?.toDoubleOrNull()?.let { it / e.max * 20 } }
+                                val last = values.filterNotNull().takeLast(2)
+                                Triple("${s.first} ${s.last}",
+                                    exams.mapIndexed { i, e ->
+                                        values[i]?.let { score(it) } ?: if (e.scores[s.code] == ABSENT) "غایب" else "-"
+                                    },
+                                    if (last.size < 2) "-" else if (last[1] > last[0]) "▲"
+                                    else if (last[1] < last[0]) "▼" else "=")
+                            }, dark)
+                    }
+                }
+            }
+            ProgressRow(unit, scroll, HeaderFill, { T("ردیف", size = 11) }, { T("دانش‌آموز", size = 12) }, {
                 exams.forEach { ProgressCell(column, HeaderFill) { T(it.title.ifEmpty { showDate(it.date) }, size = 11) } }
             }, { T("روند", size = 11) })
             LazyColumn(Modifier.weight(1f)) {
-                items(students) { s ->
+                itemsIndexed(students) { row, s ->
                     val values = exams.map { e -> e.scores[s.code]?.toDoubleOrNull()?.let { it / e.max * 20 } }
-                    ProgressRow(scroll, Color.Transparent, { T("${s.first} ${s.last}", size = 12) }, {
+                    ProgressRow(unit, scroll, Color.Transparent, { T(faNumber(row + 1)) },
+                        { T("${s.first} ${s.last}", size = 13) }, {
                         exams.forEachIndexed { i, e ->
                             val v = values[i]
                             ProgressCell(column) {

@@ -77,16 +77,25 @@ fun planDone(c: Context, school: String, className: String): Set<Long> {
 fun setPlanDone(c: Context, school: String, className: String, done: Set<Long>) =
     store(c).edit().putString(planDoneKey(school, className), JSONArray(done.toList()).toString()).apply()
 
-// Saving the topics of a session ticks the plan sessions with the same title
-fun tickPlan(c: Context, school: String, className: String, titles: List<String>) {
+// Keeps the plan's ticks in step with one saved session. `before` and `after` are its titles
+// before and after saving; `recorded` has the titles of every session of this school year.
+// A lesson repeated in several slots gets one tick per session. Ticks set by hand count too,
+// so they are never doubled.
+fun tickPlan(c: Context, school: String, className: String,
+             before: List<String>, after: List<String>, recorded: List<List<String>>) {
     val plan = planOf(c, school, className) ?: return
-    val names = titles.map { normalizeName(it) }.filter { it.isNotEmpty() }.toSet()
+    fun names(titles: List<String>) = titles.map { normalizeName(it) }.filter { it.isNotEmpty() }.toSet()
+    val old = names(before)
+    val new = names(after)
+    val sessions = recorded.map { names(it) }
     var done = planDone(c, school, className)
     val items = plan.items.sortedBy { it.id }
-    names.forEach { name ->
+    ((new - old) + (old - new)).forEach { name ->
         val same = items.filter { normalizeName(it.title) == name }
-        // Saving the same session again must not tick the next one
-        if (same.none { it.id in done }) same.firstOrNull()?.let { done = done + it.id }
+        val ticked = same.count { it.id in done }
+        val count = sessions.count { name in it }
+        if (name in new && ticked < count) same.firstOrNull { it.id !in done }?.let { done = done + it.id }
+        if (name !in new && ticked > count) same.lastOrNull { it.id in done }?.let { done = done - it.id }
     }
     setPlanDone(c, school, className, done)
 }

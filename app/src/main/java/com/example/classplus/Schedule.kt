@@ -1,5 +1,6 @@
 package com.example.classplus
 
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import android.content.Context
 import android.icu.util.ULocale
@@ -210,7 +211,8 @@ fun Schedule(drafts: MutableMap<String, ClassList>, history: History, close: () 
     fun keep(key: String, on: Boolean) = prefs(context).edit().putString(key, if (on) "1" else "").apply()
     LaunchedEffect(selection.school) { addRecent(context, Recent("schedule", selection.school)) }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        if (allSchools) T("برنامهٔ هفتگی/ همهٔ مدارس", Modifier.padding(horizontal = 8.dp, vertical = 16.dp), 19)
+        if (allSchools) T("برنامهٔ هفتگی/ همهٔ مدارس",
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 16.dp).wrapContentWidth(Alignment.CenterHorizontally), 19)
         else PageHeader("برنامهٔ هفتگی", selection, history, editable = true)
         val label = "سال تحصیلی ${shownYear(year)} تا ${shownYear(year) + 1}"
         val ready = if (allSchools) selection.schools.isNotEmpty() else selection.school.isNotEmpty()
@@ -221,20 +223,20 @@ fun Schedule(drafts: MutableMap<String, ClassList>, history: History, close: () 
             }
         }
         if (allSchools) BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-            // The share button sits over the middle of the last column; the year is centred in what is left
+            // The share button sits over the middle of the last column; the year is centred on the whole width
             val columns = selection.schools.maxOfOrNull { name ->
                 val week = loadWeek(context, weekKey(year, name))
                 Days.indices.maxOf { periodCount(week, it) }
             } ?: DEFAULT_PERIODS
             val column = maxWidth / (1.3f + columns)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f), Arrangement.Center, Alignment.CenterVertically) {
+            Box(Modifier.fillMaxWidth()) {
+                Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
                     T("▶", Modifier.clickable { year-- }.padding(12.dp), color = Accent)
                     T(label)
                     T("◀", Modifier.clickable { year++ }.padding(12.dp), color = Accent)
                 }
                 // Half a column plus half of the 48dp button
-                Box(Modifier.width(maxOf(column / 2 + 24.dp, 48.dp)), Alignment.CenterStart) { share() }
+                Box(Modifier.align(Alignment.CenterEnd).width(maxOf(column / 2 + 24.dp, 48.dp)), Alignment.CenterStart) { share() }
             }
         } else Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton({ year-- }) { T("▶", color = Accent) }
@@ -249,7 +251,8 @@ fun Schedule(drafts: MutableMap<String, ClassList>, history: History, close: () 
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (allSchools) AllSchoolsTimetable(year, selection.schools, schoolFirst, schoolOnly) {
-                Option("نام مدرسه بزرگ و نام کلاس کوچک", schoolFirst) { schoolFirst = it; keep(SCHOOL_FIRST, it) }
+                // Has no effect while only the school name is shown
+                Option("نام مدرسه بزرگ و نام کلاس کوچک", schoolFirst, enabled = !schoolOnly) { schoolFirst = it; keep(SCHOOL_FIRST, it) }
                 Option("فقط نام مدرسه (بدون نام کلاس)", schoolOnly) { schoolOnly = it; keep(SCHOOL_ONLY, it) }
             }
             else if (school.isEmpty()) Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
@@ -269,8 +272,9 @@ fun Schedule(drafts: MutableMap<String, ClassList>, history: History, close: () 
 }
 
 @Composable
-private fun Option(label: String, checked: Boolean, change: (Boolean) -> Unit) = Row(
-    Modifier.fillMaxWidth().height(48.dp).toggleable(checked, role = Role.Checkbox, onValueChange = change),
+private fun Option(label: String, checked: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) = Row(
+    Modifier.fillMaxWidth().height(48.dp).alpha(if (enabled) 1f else 0.38f)
+        .toggleable(checked, enabled = enabled, role = Role.Checkbox, onValueChange = change),
     verticalAlignment = Alignment.CenterVertically
 ) {
     TickBox(checked)
@@ -320,9 +324,9 @@ private fun shareWeek(context: Context, year: Int, schools: List<String>, all: B
     }
     val fills = shown.entries.associate { (key, mark) ->
         val (day, period) = key.split('_').map { it.toInt() }
-        (day to period) to markColor(mark, dark).toInt()
+        (day to period) to markColor(marks!!.colors[mark - 1], dark).toInt()
     }
-    val legend = shown.values.distinct().sorted().map { markColor(it, dark).toInt() to marks!!.labels[it - 1] }
+    val legend = shown.values.distinct().sorted().map { markColor(marks!!.colors[it - 1], dark).toInt() to marks!!.labels[it - 1] }
     shareTimetable(context,
         listOf("برنامهٔ هفتگی/ " + if (all) "همهٔ مدارس" else shortSchool(schools.first()),
             "سال تحصیلی ${faNumber(shownYear(year))} تا ${faNumber(shownYear(year) + 1)}"),
@@ -349,7 +353,7 @@ private fun AllSchoolsTimetable(year: Int, schools: List<String>, schoolFirst: B
         Days.forEachIndexed { day, name ->
             // A row grows when two schools use the same period
             Row(Modifier.height(IntrinsicSize.Min).heightIn(min = 58.dp)) {
-                Cell(1.3f) { T(name, Modifier.fillMaxWidth(), 12) }
+                Cell(1.3f) { T(name, Modifier.fillMaxWidth(), 12, Accent) }
                 for (i in 0 until columns) {
                   // A period with no class in any school is shaded
                   val empty = weeks.all { (_, week) ->
@@ -358,7 +362,7 @@ private fun AllSchoolsTimetable(year: Int, schools: List<String>, schoolFirst: B
                   val key = markKey(day, i)
                   val mark = marks.cells[key]
                   val fill = when {
-                      mark != null -> Color(markColor(mark, !Look.light))
+                      mark != null -> Color(markColor(marks.colors[mark - 1], !Look.light))
                       empty -> ButtonFill
                       else -> Color.Transparent
                   }
@@ -387,8 +391,9 @@ private fun AllSchoolsTimetable(year: Int, schools: List<String>, schoolFirst: B
         }
         // Right under the table, within easy reach
         Spacer(Modifier.height(8.dp))
-        MarkBar(marks, pen, { pen = it }) { which, label ->
-            keep(marks.copy(labels = marks.labels.toMutableList().also { it[which - 1] = label }))
+        MarkBar(marks, pen, { pen = it }) { which, label, color ->
+            keep(marks.copy(labels = marks.labels.toMutableList().also { it[which - 1] = label },
+                colors = marks.colors.toMutableList().also { it[which - 1] = color }))
         }
         options()
       }
@@ -463,7 +468,7 @@ private fun Timetable(year: Int, school: String, classes: List<String>, history:
                         if (week.optString("c${day}_${count - 1}").isEmpty()) removePeriod(day) else removing = day
                     }
                 }
-                Cell(1.3f) { T(name, size = 12) }
+                Cell(1.3f) { T(name, size = 12, color = Accent) }
                 for (i in 0 until columns) {
                     if (i < periodCount(week, day)) Cell(1f) {
                         Box(Modifier.fillMaxSize().clickable { picking = day to i }, Alignment.Center) {

@@ -1,5 +1,6 @@
 package com.example.classplus
 
+import androidx.compose.ui.draw.alpha
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.ui.geometry.Offset
@@ -29,29 +30,35 @@ import org.json.JSONObject
 
 // Highlighted periods of the all-schools table, kept per school year.
 // A mark belongs to a day and a period, whatever lesson is written there.
-internal data class Marks(val cells: Map<String, Int>, val labels: List<String>)
+// colors holds the palette position chosen for each of the two pens
+internal data class Marks(val cells: Map<String, Int>, val labels: List<String>, val colors: List<Int> = DefaultColors)
 
 internal const val ERASER = -1
-private val DarkMarks = listOf(0xFF6B5518, 0xFF17594F)
-private val LightMarks = listOf(0xFFF6DF8F, 0xFFAEE0D9)
+// Gold, teal, blue, purple, red, green: the same position in both looks
+private val DarkMarks = listOf(0xFF6B5518, 0xFF17594F, 0xFF1F4A73, 0xFF4C3A73, 0xFF6E2F2F, 0xFF35591F)
+private val LightMarks = listOf(0xFFF6DF8F, 0xFFAEE0D9, 0xFFBBD6F5, 0xFFD9CCF5, 0xFFF5C2C0, 0xFFCBE6A8)
+private val DefaultColors = listOf(0, 1)
 private val DefaultLabels = listOf("رنگ ۱", "رنگ ۲")
 
 internal fun markKey(day: Int, period: Int) = "${day}_$period"
 
-// mark is 1 or 2
-internal fun markColor(mark: Int, dark: Boolean) = (if (dark) DarkMarks else LightMarks)[mark - 1]
+// color is a palette position, such as marks.colors[mark - 1]
+internal fun markColor(color: Int, dark: Boolean) = (if (dark) DarkMarks else LightMarks)[color]
 
 internal fun loadMarks(c: Context, year: Int): Marks {
     val json = JSONObject(store(c).getString("marks:$year", "{}") ?: "{}")
     val cells = json.optJSONObject("cells") ?: JSONObject()
     val labels = json.optJSONArray("labels")
+    val colors = json.optJSONArray("colors")
     return Marks(
         cells.keys().asSequence().associateWith { cells.getInt(it) }.filterValues { it == 1 || it == 2 },
-        DefaultLabels.mapIndexed { i, label -> labels?.optString(i)?.ifEmpty { label } ?: label })
+        DefaultLabels.mapIndexed { i, label -> labels?.optString(i)?.ifEmpty { label } ?: label },
+        DefaultColors.mapIndexed { i, color -> (colors?.optInt(i, color) ?: color).coerceIn(0, DarkMarks.lastIndex) })
 }
 
 internal fun saveMarks(c: Context, year: Int, marks: Marks) {
     val json = JSONObject().put("cells", JSONObject(marks.cells)).put("labels", org.json.JSONArray(marks.labels))
+        .put("colors", org.json.JSONArray(marks.colors))
     store(c).edit().putString("marks:$year", json.toString()).apply()
 }
 
@@ -61,16 +68,18 @@ internal fun Marks.tapped(key: String, pen: Int) =
 
 // The two pens with their labels, and the eraser; tapping the chosen one again puts it down
 @Composable
-internal fun MarkBar(marks: Marks, pen: Int, choose: (Int) -> Unit, rename: (Int, String) -> Unit) {
+internal fun MarkBar(marks: Marks, pen: Int, choose: (Int) -> Unit, change: (Int, String, Int) -> Unit) {
     var editing by remember { mutableStateOf<Int?>(null) }
     Column {
         for (mark in 1..2) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.height(44.dp)
+            Row(Modifier.height(48.dp)
                 .selectable(pen == mark, role = Role.RadioButton) { choose(if (pen == mark) 0 else mark) },
                 verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(28.dp).clip(CircleShape)
-                    .background(Color(markColor(mark, !Look.light)))
-                    .border(if (pen == mark) 3.dp else 0.5.dp, if (pen == mark) Ink else SoftLine, CircleShape))
+                // Same button, size and chosen ring as the eraser
+                CircleButton(true, marks.labels[mark - 1], { choose(if (pen == mark) 0 else mark) }) { ink ->
+                    drawCircle(Color(markColor(marks.colors[mark - 1], !Look.light)))
+                    if (pen == mark) drawCircle(ink, radius = 230f, center = Offset(240f, 240f), style = Stroke(20f))
+                }
                 Spacer(Modifier.width(10.dp))
                 T(marks.labels[mark - 1], size = 13)
             }
@@ -81,10 +90,28 @@ internal fun MarkBar(marks: Marks, pen: Int, choose: (Int) -> Unit, rename: (Int
     }
     editing?.let { mark ->
         var text by remember(mark) { mutableStateOf(marks.labels[mark - 1]) }
+        var color by remember(mark) { mutableStateOf(marks.colors[mark - 1]) }
+        // The other pen's color is faded and cannot be picked, so the two stay distinct
+        val taken = marks.colors[2 - mark]
         AlertDialog(onDismissRequest = { editing = null },
-            text = { OutlinedTextField(text, { text = it }, singleLine = true, label = { T("برچسب رنگ") }) },
+            text = {
+                Column {
+                    OutlinedTextField(text, { text = it }, singleLine = true, label = { T("برچسب رنگ") })
+                    Row(Modifier.fillMaxWidth().padding(top = 16.dp)) {
+                        DarkMarks.indices.forEach { i ->
+                            val name = listOf("طلایی", "فیروزه‌ای", "آبی", "بنفش", "قرمز", "سبز")[i]
+                            Box(Modifier.weight(1f).aspectRatio(1f)
+                                .selectable(color == i, enabled = i != taken, role = Role.RadioButton) { color = i }
+                                .semantics { contentDescription = name }
+                                .padding(3.dp).alpha(if (i == taken) 0.25f else 1f).clip(CircleShape)
+                                .background(Color(markColor(i, !Look.light)))
+                                .border(if (color == i) 3.dp else 0.5.dp, if (color == i) Ink else SoftLine, CircleShape))
+                        }
+                    }
+                }
+            },
             confirmButton = { IconPill(true, enabled = text.isNotBlank()) {
-                rename(mark, text.trim())
+                change(mark, text.trim(), color)
                 editing = null
             } },
             dismissButton = { CancelButton { editing = null } })

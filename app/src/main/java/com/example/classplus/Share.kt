@@ -77,6 +77,64 @@ fun shareScores(context: Context, titles: List<String>, nameHeader: String, rows
     send(context, bitmap, "scores.png", chooser)
 }
 
+// The progress table right to left: number, name, the exams oldest first, then the trend.
+// Each row holds the name, one score per exam and the trend mark.
+internal fun shareProgress(context: Context, titles: List<String>, exams: List<String>,
+                           rows: List<Triple<String, List<String>, String>>, dark: Boolean) {
+    val colors = palette(dark)
+    val margin = 40f
+    val line = 64f
+    val row = 72f
+    val widths = listOf(110f, 420f) + List(exams.size) { 200f } + 120f
+    val width = maxOf(1080f, widths.sum() + 2 * margin)
+    // A narrow table gives its spare width to the exam columns
+    val extra = (width - 2 * margin - widths.sum()) / maxOf(exams.size, 1)
+    val top = margin + titles.size * line + 24f
+    val bottom = top + (rows.size + 1) * row
+    val bitmap = Bitmap.createBitmap(width.toInt(), (bottom + margin).toInt(), Bitmap.Config.RGB_565)
+    val canvas = Canvas(bitmap)
+    canvas.drawColor(colors.page)
+    val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = ResourcesCompat.getFont(context, R.font.vazirmatn_text)
+        textAlign = Paint.Align.CENTER
+    }
+    val fill = Paint().apply { color = colors.band }
+    val rule = Paint().apply { color = colors.rule; strokeWidth = 2f }
+
+    fun write(value: String, center: Float, y: Float, room: Float, size: Float, ink: Int = colors.ink) {
+        text.textSize = size
+        text.color = ink
+        val fitted = TextUtils.ellipsize(value, text, room, TextUtils.TruncateAt.END).toString()
+        canvas.drawText(fitted, center, y - (text.ascent() + text.descent()) / 2, text)
+    }
+    titles.forEachIndexed { i, title ->
+        write(title, width / 2f, margin + i * line + line / 2, width - 2 * margin, if (i == 0) 42f else 36f)
+    }
+
+    // Column edges, starting from the right
+    val edges = mutableListOf(width - margin)
+    widths.forEachIndexed { i, w -> edges.add(edges.last() - w - if (i >= 2 && i < widths.lastIndex) extra else 0f) }
+
+    for (i in 0..rows.size) {
+        val y = top + i * row
+        if (i == 0 || i % 2 == 0) canvas.drawRect(edges.last(), y, edges.first(), y + row, fill)
+        val cells = if (i == 0) listOf("ردیف", "نام و نام خانوادگی") + exams + "روند"
+            else rows[i - 1].let { (name, scores, trend) -> listOf(faNumber(i), name) + scores + trend }
+        cells.forEachIndexed { j, value ->
+            val ink = when (value) {
+                "▲" -> 0xFF4CAF50.toInt()
+                "▼" -> 0xFFE5534B.toInt()
+                else -> colors.ink
+            }
+            write(value, (edges[j] + edges[j + 1]) / 2, y + row / 2, edges[j] - edges[j + 1] - 16f, 32f, ink)
+        }
+        canvas.drawLine(edges.last(), y, edges.first(), y, rule)
+    }
+    canvas.drawLine(edges.last(), bottom, edges.first(), bottom, rule)
+    edges.forEach { canvas.drawLine(it, top, it, bottom, rule) }
+    send(context, bitmap, "progress.png", "اشتراک‌گذاری پیشرفت")
+}
+
 // One lesson written inside a timetable cell
 internal class CellLine(val text: String, val soft: Boolean)
 

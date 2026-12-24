@@ -25,6 +25,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
@@ -218,8 +220,8 @@ private fun Message(text: String) =
 // The empty-class message; only the words "class list" are a link to that page
 @Composable
 private fun RosterHint(open: () -> Unit) {
-    val link = "«لیست کلاسی»"
-    val message = "ابتدا در $link دانش‌آموزان این کلاس را ثبت کنید."
+    val link = "لیست کلاسی"
+    val message = "ابتدا در «$link» دانش‌آموزان این کلاس را ثبت کنید."
     val start = message.indexOf(link)
     val text = buildAnnotatedString {
         append(message)
@@ -267,6 +269,27 @@ internal fun NewExam(old: Exam? = null, start: String? = null, cancel: () -> Uni
         }
     }
 }
+
+// Hides the score column on screen only; shared pictures and pages always keep the scores.
+// Stays as chosen while the app is running.
+private var hideScores by mutableStateOf(false)
+
+@Composable
+private fun EyeIcon(closed: Boolean) =
+    Canvas(Modifier.size(22.dp).semantics { contentDescription = if (closed) "نمایش نمره‌ها" else "پنهان کردن نمره‌ها" }) {
+        val w = size.width
+        val h = size.height
+        val line = 1.8.dp.toPx()
+        val shape = androidx.compose.ui.graphics.Path().apply {
+            moveTo(0f, h / 2)
+            quadraticBezierTo(w / 2, h * 0.05f, w, h / 2)
+            quadraticBezierTo(w / 2, h * 0.95f, 0f, h / 2)
+            close()
+        }
+        drawPath(shape, Accent, style = Stroke(line))
+        drawCircle(Accent, w * 0.13f)
+        if (closed) drawLine(Accent, Offset(w * 0.12f, h * 0.88f), Offset(w * 0.88f, h * 0.12f), line, StrokeCap.Round)
+    }
 
 @Composable
 private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String, chosenSort: Sort, setSort: (Sort) -> Unit,
@@ -402,6 +425,7 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
                 }
             }
           }
+          IconButton({ focus.clearFocus(); hideScores = !hideScores }) { EyeIcon(hideScores) }
           if (exists) Row(Modifier.height(48.dp).toggleable(codeChecked, role = Role.Checkbox, onValueChange = setShowCode)
               .padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
               TickBox(codeChecked)
@@ -417,13 +441,20 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
                     Cell(0.5f) { T(faNumber(i + 1)) }
                     Cell(2f) {
                         // A tap on the name opens the score keys and the camera
-                        Box(Modifier.fillMaxSize().clickable { paper = s }, Alignment.Center) {
+                        Box(Modifier.fillMaxSize().clickable(enabled = !hideScores) { paper = s }, Alignment.Center) {
                         // The national code takes the place of the name; a student without one keeps the name
                         T(if (showCode && s.nationalCode.isNotBlank()) s.nationalCode else "${s.first} ${s.last}", size = 13)
                         }
                     }
                     Cell(1f) {
-                        if (absent) T("غایب", color = Accent)
+                        if (hideScores) {
+                            // Blur needs Android 12; older phones get dots instead
+                            if (android.os.Build.VERSION.SDK_INT >= 31)
+                                T(if (absent) "غایب" else show(value),
+                                    Modifier.blur(8.dp, BlurredEdgeTreatment.Unbounded))
+                            else T("•••", color = Accent)
+                        }
+                        else if (absent) T("غایب", color = Accent)
                         else BasicTextField(
                             show(value), { scores[s.code] = cleanScore(it) },
                             Modifier.fillMaxWidth(), singleLine = true,
@@ -436,7 +467,7 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
                     }
                     Cell(0.8f) {
                         Box(Modifier.fillMaxSize().background(if (absent) ButtonFill else Color.Transparent)
-                            .clickable { scores[s.code] = if (absent) "" else ABSENT }, Alignment.Center) {
+                            .clickable(enabled = !hideScores) { scores[s.code] = if (absent) "" else ABSENT }, Alignment.Center) {
                             T("غایب", size = 11, color = if (absent) Ink else Accent)
                         }
                     }

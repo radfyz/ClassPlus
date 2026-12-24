@@ -124,7 +124,10 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = (if (Look.light) lightColorScheme() else darkColorScheme()).copy(
                 primary = Accent, background = PageBg, surface = PageBg,
                 surfaceContainerHigh = themed(0xFF20201E, 0xFFFFFFFF),
-                surfaceContainerLow = HeaderFill, onSurface = Ink, onBackground = Ink)) {
+                surfaceContainerLow = HeaderFill, onSurface = Ink, onBackground = Ink,
+                // Dialogs and menus are tinted with this; unset, it stays Material's purple.
+                // Over PageBg in the dark look this gives a neutral 0xFF20201F.
+                surfaceTint = themed(0xFF7A7A72, 0xFFFFFFFF))) {
                 CompositionLocalProvider(
                     LocalLayoutDirection provides LayoutDirection.Rtl,
                     LocalTextStyle provides TextStyle(fontFamily = Vazir)
@@ -379,7 +382,8 @@ fun App(resumes: Int) {
                     "بارم واردشده: برای حذف، روی آن نگه دارید.",
                     "جمع بارم: برای کپی، روی آن نگه دارید.",
                     "آمار: آیکون نمودار کنار هر آزمون.",
-                    "پیشرفت: برگهٔ «دانش‌آموزان»، سپس نام دانش‌آموز.")) { help = false }
+                    "پیشرفت: برگهٔ «دانش‌آموزان»، سپس نام دانش‌آموز.",
+                    "لیست کلاسی: برای حذف دانش‌آموز، در حالت ویرایش، شمارهٔ ردیف را نگه دارید."), bullets = true) { help = false }
                 if (about) InfoDialog("دربارهٔ برنامه", listOf("ClassPlus",
                     "نسخه: " + context.packageManager.getPackageInfo(context.packageName, 0).versionName)) { about = false }
                 Box {
@@ -411,10 +415,20 @@ fun App(resumes: Int) {
 }
 
 @Composable
-private fun InfoDialog(title: String, lines: List<String>, close: () -> Unit) = AlertDialog(
+private fun InfoDialog(title: String, lines: List<String>, bullets: Boolean = false, close: () -> Unit) = AlertDialog(
     onDismissRequest = close,
     title = { T(title, size = 17) },
-    text = { Column { lines.forEach { T(it, Modifier.padding(vertical = 4.dp)) } } },
+    text = {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            lines.forEach {
+                // A wrapped line starts under the text, not under the bullet
+                Row(Modifier.padding(vertical = 4.dp)) {
+                    if (bullets) T("•", Modifier.padding(end = 8.dp), color = Accent)
+                    T(it, Modifier.weight(1f))
+                }
+            }
+        }
+    },
     confirmButton = { TextButton(close) { T("بستن") } })
 
 // An outlined six-tooth gear in a grey circle; follows the light or dark look, not the accent colour
@@ -676,6 +690,7 @@ private fun keyboardShown(): Boolean {
     return shown
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () -> Unit) {
     val context = LocalContext.current
@@ -744,6 +759,20 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
 
     var cellFocused by remember { mutableStateOf(false) }
     val rosterFocus = LocalFocusManager.current
+    // The row waiting for the delete question
+    var removing by remember(school, className) { mutableStateOf<Int?>(null) }
+    removing?.let { i ->
+        val s = rows.getOrNull(i)
+        if (s != null && current != null) {
+            val name = "${s.first} ${s.last}".trim()
+            ConfirmDialog("ردیف ${faNumber(i + 1)}" + (if (name.isEmpty()) "" else "، $name،") + " حذف شود؟",
+                { removing = null }) {
+                rosterFocus.clearFocus()
+                current.record()
+                rows.removeAt(i)
+            }
+        }
+    }
     val keyboard = keyboardShown()
     val typing = keyboard && cellFocused && tab == 0 && current != null
     SideEffect { rosterTyping = typing }
@@ -783,12 +812,16 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
                 }, contentPadding = PaddingValues(vertical = 8.dp)) { T("باز کردن فایل اکسل", size = 17, color = Accent) }
             }
         } else {
-            if (!typing) Row(Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 16.dp)
-                    .toggleable(noCode, role = Role.Checkbox, onValueChange = { useNoCode(it) }),
-                    verticalAlignment = Alignment.CenterVertically) {
-                TickBox(noCode)
-                Spacer(Modifier.width(10.dp))
-                T("بدون کد ملی", size = 13)
+            if (!typing) BoxWithConstraints(Modifier.fillMaxWidth().height(44.dp)
+                    .toggleable(noCode, role = Role.Checkbox, onValueChange = { useNoCode(it) })) {
+                // The box is centred over the row-number column: same weights as the table, 8 dp at each side.
+                // Its start is 8 dp + half the column - half of the 16 dp box.
+                val column = (maxWidth - 16.dp) * (0.6f / if (noCode) 2.9f else 4.4f)
+                Row(Modifier.fillMaxHeight().padding(start = column / 2), verticalAlignment = Alignment.CenterVertically) {
+                    TickBox(noCode)
+                    Spacer(Modifier.width(10.dp))
+                    T("بدون کد ملی", size = 13)
+                }
             }
             Row(Modifier.padding(horizontal = 8.dp).padding(top = 4.dp).height(44.dp).background(HeaderFill)) {
                 Cell(0.6f) { T("ردیف", size = 13) }
@@ -799,7 +832,10 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
             LazyColumn(Modifier.weight(1f).padding(horizontal = 8.dp).onFocusChanged { cellFocused = it.hasFocus }) {
                 itemsIndexed(rows) { i, s ->
                     Row(Modifier.height(48.dp)) {
-                        Cell(0.6f) { T(faNumber(i + 1)) }
+                        Cell(0.6f, if (removing == i) ButtonFill else Color.Transparent,
+                            if (locked) Modifier else Modifier.combinedClickable(
+                                onLongClickLabel = "حذف ردیف", onLongClick = { removing = i }, onClick = {})
+                        ) { T(faNumber(i + 1)) }
                         if (!noCode) Cell(1.5f) {
                             Input(s.nationalCode, locked, KeyboardType.Number) { v ->
                                 val code = latinDigits(v).filter { it.isDigit() }.take(10)
