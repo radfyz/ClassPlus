@@ -8,27 +8,48 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -39,9 +60,12 @@ import java.util.Locale
 // Scores are kept in hundredths so sums are exact
 private fun plainCenti(c: Int) = String.format(Locale.US, "%.2f", c / 100.0).trimEnd('0').trimEnd('.')
 private fun faCenti(c: Int) = plainCenti(c).map { if (it in '0'..'9') '۰' + (it - '0') else if (it == '.') '٫' else it }.joinToString("")
+// Keypad buttons always show two decimals
+private fun faKey(c: Int) = String.format(Locale.US, "%.2f", c / 100.0)
+    .map { if (it in '0'..'9') '۰' + (it - '0') else '٫' }.joinToString("")
 private fun JSONArray?.ints() = this?.let { a -> List(a.length()) { a.getInt(it) } } ?: emptyList()
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun PaperScreen(examId: Long, code: String, name: String, current: String, max: Double,
                          done: (String?) -> Unit) {
@@ -55,9 +79,31 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
         saved?.optJSONArray("k").ints().takeIf { plainCenti(it.sum()) == current } ?: emptyList()
     }
     var parts by remember { mutableStateOf(old) }
+    // Earlier and undone lists of parts, kept while this screen is open
+    var past by remember { mutableStateOf(listOf<List<Int>>()) }
+    var future by remember { mutableStateOf(listOf<List<Int>>()) }
+    fun change(new: List<Int>) {
+        past = past + listOf(parts)
+        future = emptyList()
+        parts = new
+    }
+    fun undo() {
+        val last = past.lastOrNull() ?: return
+        future = future + listOf(parts)
+        past = past.dropLast(1)
+        parts = last
+    }
+    fun redo() {
+        val next = future.lastOrNull() ?: return
+        past = past + listOf(parts)
+        future = future.dropLast(1)
+        parts = next
+    }
     var photos by remember {
         mutableStateOf(saved?.optJSONArray("p")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList())
     }
+    // Removed photos with their places; the files are deleted only on leaving this screen
+    var removed by remember { mutableStateOf(listOf<Pair<Int, String>>()) }
     var keys by remember {
         mutableStateOf(db.setting("paperKeys")?.let { JSONArray(it).ints() } ?: List(12) { (it + 1) * 25 })
     }
@@ -65,6 +111,7 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
     var viewing by remember { mutableStateOf<String?>(null) }
     var pending by remember { mutableStateOf("") }
     val dir = remember { File(context.filesDir, "photos").apply { mkdirs() } }
+    DisposableEffect(Unit) { onDispose { removed.forEach { File(dir, it.second).delete() } } }
     fun store(k: List<Int>) = db.put(Setting(id,
         JSONObject().put("k", JSONArray(k)).put("p", JSONArray(photos)).toString()))
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
@@ -130,13 +177,77 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
                         T("عکس ${faNumber(i + 1)}", Modifier.clickable { viewing = f }.padding(vertical = 8.dp), color = Accent)
                     }
                 }
+                if (removed.isNotEmpty()) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(ButtonFill)
+                    .clickable {
+                        val (at, file) = removed.last()
+                        removed = removed.dropLast(1)
+                        photos = photos.toMutableList().apply { add(at.coerceAtMost(size), file) }
+                        store(saved?.optJSONArray("k").ints())
+                    }.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    T("عکس حذف شد", Modifier.weight(1f))
+                    T("بازگردانی ↶", color = Accent)
+                }
                 // Tap a part to remove it
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
-                    parts.chunked(5).forEachIndexed { r, row ->
-                        Row {
-                            row.forEachIndexed { c, v ->
-                                T(faCenti(v), Modifier.clickable { parts = parts.filterIndexed { i, _ -> i != r * 5 + c } }.padding(14.dp))
+                val scroll = rememberScrollState()
+                // Keeps the newest part in view as the list grows
+                LaunchedEffect(scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)) {
+                    FlowRow(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        parts.forEachIndexed { i, v ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.clip(RoundedCornerShape(50)).background(ButtonFill)
+                                    .clickable { change(parts.filterIndexed { j, _ -> j != i }) }
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 44.dp)
+                                    .padding(horizontal = 10.dp), Alignment.Center) {
+                                    T(faCenti(v), size = 17)
+                                }
+                                if (i < parts.lastIndex) T("+", Modifier.padding(horizontal = 6.dp), 18, Accent)
                             }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    // Arrows keep their usual sides even in the RTL layout
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Row {
+                            ArrowButton(false, past.isNotEmpty()) { undo() }
+                            ArrowButton(true, future.isNotEmpty()) { redo() }
+                        }
+                    }
+                    // Delete the last part; holding keeps deleting, and one undo brings the whole run back
+                    val fill = if (parts.isNotEmpty()) Ink.copy(alpha = .7f) else Color.DarkGray
+                    val cross = MaterialTheme.colorScheme.surface
+                    Box(Modifier.size(64.dp, 48.dp)
+                        .semantics {
+                            contentDescription = "حذف آخرین بارم"
+                            onClick { if (parts.isNotEmpty()) change(parts.dropLast(1)); true }
+                        }
+                        .pointerInput(Unit) {
+                            detectTapGestures(onPress = {
+                                if (parts.isEmpty()) return@detectTapGestures
+                                change(parts.dropLast(1))
+                                val repeat = scope.launch {
+                                    delay(400)
+                                    while (parts.isNotEmpty()) {
+                                        parts = parts.dropLast(1)
+                                        delay(100)
+                                    }
+                                }
+                                try { tryAwaitRelease() } finally { repeat.cancel() }
+                            })
+                        }, Alignment.Center) {
+                        // Points right, towards where the list shrinks in this RTL screen
+                        Canvas(Modifier.size(30.dp, 21.dp)) {
+                            val w = size.width
+                            val h = size.height
+                            drawPath(Path().apply {
+                                moveTo(0f, 0f); lineTo(w * .66f, 0f); lineTo(w, h / 2)
+                                lineTo(w * .66f, h); lineTo(0f, h); close()
+                            }, fill)
+                            val x = w * .39f
+                            val r = h * .2f
+                            drawLine(cross, Offset(x - r, h / 2 - r), Offset(x + r, h / 2 + r), 2.dp.toPx(), StrokeCap.Round)
+                            drawLine(cross, Offset(x - r, h / 2 + r), Offset(x + r, h / 2 - r), 2.dp.toPx(), StrokeCap.Round)
                         }
                     }
                 }
@@ -147,10 +258,17 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
                   else if (total == top) "دقیقاً به سقف رسیدی ✓" else "${faCenti(top - total)} مونده", size = 12, color = Accent)
                 for (r in 0 until 3) Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     for (c in 0 until 4) {
-                        val n = r * 4 + c
-                        Box(Modifier.weight(1f).height(52.dp).background(ButtonFill).combinedClickable(
-                            onLongClick = { editKey = n }) { parts = parts + keys[n] }, Alignment.Center) {
-                            T(faCenti(keys[n]), size = 17)
+                        // The row runs right to left, so this shows .25 .50 .75 1.00 from the left
+                        val n = r * 4 + 3 - c
+                        Box(Modifier.weight(1f).height(52.dp).clip(RoundedCornerShape(50)).background(ButtonFill).combinedClickable(
+                            onLongClick = { editKey = n }) { change(parts + keys[n]) }, Alignment.Center) {
+                            // Whole numbers take the colour chosen in the settings; grey would not stand out, so it gets sand
+                            T(faKey(keys[n]), size = 17, color = when {
+                                keys[n] % 100 != 0 -> Color.Unspecified
+                                Look.accent != 0 -> Accent
+                                Look.light -> Color(0xFF7A5C14)
+                                else -> Color(0xFFD9C08C)
+                            })
                         }
                     }
                 }
@@ -178,26 +296,107 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
                 } })
         }
         viewing?.let { f ->
-            val image = remember(f) {
-                runCatching {
-                    val path = File(dir, f).path
-                    val bitmap = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = 4 })!!
-                    val turn = when (ExifInterface(path).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) {
-                        6 -> 90f; 3 -> 180f; 8 -> 270f; else -> 0f
-                    }
-                    android.graphics.Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height,
-                        Matrix().apply { postRotate(turn) }, true).asImageBitmap()
-                }.getOrNull()
-            }
+            val image = remember(f) { loadPhoto(File(dir, f).path, 4) }
+            var full by remember(f) { mutableStateOf(false) }
             AlertDialog(onDismissRequest = { viewing = null },
-                text = { if (image != null) Image(image, null, Modifier.fillMaxWidth()) else T("عکس باز نشد.") },
+                text = {
+                    if (image != null) Box {
+                        Image(image, null, Modifier.fillMaxWidth())
+                        ZoomButton(false, Modifier.align(AbsoluteAlignment.TopRight)) { full = true }
+                    } else T("عکس باز نشد.")
+                },
                 confirmButton = { TextButton({ viewing = null }) { T("بستن") } },
                 dismissButton = { TrashButton {
-                    File(dir, f).delete()
+                    removed = removed + (photos.indexOf(f) to f)
                     photos = photos - f
                     store(saved?.optJSONArray("k").ints())
                     viewing = null
                 } })
+            if (full && image != null) FullPhoto(File(dir, f).path, image) { full = false }
         }
     }
 }
+
+// The photo, turned upright; null if it cannot be read
+private fun loadPhoto(path: String, sample: Int): ImageBitmap? = runCatching {
+    val bitmap = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })!!
+    val turn = when (ExifInterface(path).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) {
+        6 -> 90f; 3 -> 180f; 8 -> 270f; else -> 0f
+    }
+    android.graphics.Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height,
+        Matrix().apply { postRotate(turn) }, true).asImageBitmap()
+}.getOrNull()
+
+// Sharp enough for zooming, but no side above what every phone can draw
+private fun loadSharp(path: String): ImageBitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 4096) sample *= 2
+    return loadPhoto(path, sample)
+}
+
+// Arrows point outwards to enlarge and inwards to go back
+@Composable
+private fun ZoomButton(inwards: Boolean, modifier: Modifier, onClick: () -> Unit) =
+    Box(modifier.padding(6.dp).size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = .55f))
+        .semantics { contentDescription = if (inwards) "خروج از تمام‌صفحه" else "بزرگنمایی" }
+        .clickable(onClick = onClick), Alignment.Center) {
+        Canvas(Modifier.size(24.dp)) {
+            val u = size.width
+            fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
+                drawLine(Color.White, Offset(u * x1, u * y1), Offset(u * x2, u * y2), 2.dp.toPx(), StrokeCap.Round)
+            // An arrow from the tail to the tip; the head's two strokes run back towards the tail
+            fun arrow(tx: Float, ty: Float, x: Float, y: Float) {
+                line(tx, ty, x, y)
+                line(x, y, x + if (tx > x) .3f else -.3f, y)
+                line(x, y, x, y + if (ty > y) .3f else -.3f)
+            }
+            if (inwards) {
+                arrow(.95f, .05f, .6f, .4f)
+                arrow(.05f, .95f, .4f, .6f)
+            } else {
+                arrow(.5f, .5f, .9f, .1f)
+                arrow(.5f, .5f, .1f, .9f)
+            }
+        }
+    }
+
+@Composable
+private fun FullPhoto(path: String, preview: ImageBitmap, close: () -> Unit) =
+    Dialog(close, DialogProperties(usePlatformDefaultWidth = false)) {
+        // The small copy is shown until the sharp one is ready
+        val image by produceState(preview, path) {
+            withContext(Dispatchers.IO) { loadSharp(path) }?.let { value = it }
+        }
+        var scale by remember { mutableStateOf(1f) }
+        var shift by remember { mutableStateOf(Offset.Zero) }
+        var area by remember { mutableStateOf(IntSize.Zero) }
+        // Zooms about the touched point and keeps the photo from leaving the screen
+        fun move(point: Offset, pan: Offset, zoom: Float) {
+            val new = (scale * zoom).coerceIn(1f, 8f)
+            val from = point - Offset(area.width / 2f, area.height / 2f)
+            val next = (shift - from) * (new / scale) + from + pan
+            val fit = minOf(area.width.toFloat() / preview.width, area.height.toFloat() / preview.height)
+            val x = maxOf(0f, (preview.width * fit * new - area.width) / 2)
+            val y = maxOf(0f, (preview.height * fit * new - area.height) / 2)
+            shift = Offset(next.x.coerceIn(-x, x), next.y.coerceIn(-y, y))
+            scale = new
+        }
+        Box(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
+            Box(Modifier.fillMaxSize().clipToBounds().onSizeChanged { area = it }
+                .pointerInput(Unit) {
+                    detectTapGestures(onDoubleTap = { point ->
+                        if (scale > 1f) { scale = 1f; shift = Offset.Zero }
+                        else move(point, Offset.Zero, 3f)
+                    })
+                }
+                .pointerInput(Unit) { detectTransformGestures { point, pan, zoom, _ -> move(point, pan, zoom) } }) {
+                Image(image, null, Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = scale; scaleY = scale
+                    translationX = shift.x; translationY = shift.y
+                }, contentScale = ContentScale.Fit)
+            }
+            ZoomButton(true, Modifier.align(AbsoluteAlignment.TopRight), close)
+        }
+    }

@@ -119,7 +119,7 @@ internal fun UndoRedo(history: History, selection: Selection) =
     }
 
 @Composable
-private fun ArrowButton(mirrored: Boolean, enabled: Boolean, onClick: () -> Unit) = IconButton(onClick, enabled = enabled) {
+internal fun ArrowButton(mirrored: Boolean, enabled: Boolean, onClick: () -> Unit) = IconButton(onClick, enabled = enabled) {
     Canvas(Modifier.size(20.dp)) {
         val color = if (enabled) Accent else Color.DarkGray
         fun line(x1: Float, y1: Float, x2: Float, y2: Float) {
