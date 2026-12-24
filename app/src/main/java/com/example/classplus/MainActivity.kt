@@ -382,21 +382,39 @@ private fun InfoDialog(title: String, lines: List<String>, close: () -> Unit) = 
     text = { Column { lines.forEach { T(it, Modifier.padding(vertical = 4.dp)) } } },
     confirmButton = { TextButton(close) { T("بستن") } })
 
-// A white gear in an orange circle
+// An outlined six-tooth gear in a grey circle; follows the light or dark look, not the accent colour
 @Composable
 private fun SettingsButton(onClick: () -> Unit) {
-    val orange = Color(0xFFDA7757)
-    Canvas(Modifier.size(40.dp).clip(CircleShape).background(orange)
+    val fill = if (Look.light) ButtonFill else Color(0xFF343434)
+    val edge = if (Look.light) Line else Color(0xFF4A4A4A)
+    val ink = if (Look.light) Ink else Color(0xFFF1F0EE)
+    Canvas(Modifier.size(40.dp).clip(CircleShape).background(fill)
             .clickable(onClick = onClick).semantics { contentDescription = "تنظیمات" }) {
         val unit = size.minDimension / 40f
-        // Eight teeth around a ring
-        for (i in 0 until 8) {
-            val angle = i * Math.PI / 4
-            val direction = Offset(kotlin.math.cos(angle).toFloat(), kotlin.math.sin(angle).toFloat())
-            drawLine(Color.White, center + direction * (7f * unit), center + direction * (10.5f * unit), 3.6f * unit)
+        drawCircle(edge, size.minDimension / 2 - unit / 2,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(unit))
+        fun at(radius: Float, degrees: Int): Offset {
+            val angle = Math.toRadians(degrees.toDouble())
+            return center + Offset(kotlin.math.cos(angle).toFloat(), kotlin.math.sin(angle).toFloat()) * (radius * unit)
         }
-        drawCircle(Color.White, 8f * unit)
-        drawCircle(orange, 3.5f * unit)
+        val gear = androidx.compose.ui.graphics.Path()
+        // Teeth at the top, the bottom and on both sides of each
+        for (i in 0 until 6) {
+            val a = i * 60 + 30
+            val start = at(6.9f, a - 23)
+            if (i == 0) gear.moveTo(start.x, start.y)
+            listOf(at(9.2f, a - 15), at(9.2f, a + 15), at(6.9f, a + 23)).forEach { gear.lineTo(it.x, it.y) }
+            // The hollow between two teeth
+            val bend = at(6.3f, a + 30)
+            val next = at(6.9f, a + 37)
+            gear.quadraticBezierTo(bend.x, bend.y, next.x, next.y)
+        }
+        gear.close()
+        val line = androidx.compose.ui.graphics.drawscope.Stroke(1.8f * unit,
+            join = androidx.compose.ui.graphics.StrokeJoin.Round,
+            pathEffect = androidx.compose.ui.graphics.PathEffect.cornerPathEffect(1.4f * unit))
+        drawPath(gear, ink, style = line)
+        drawCircle(ink, 2.8f * unit, style = line)
     }
 }
 
@@ -417,7 +435,7 @@ private fun SettingsDialog(close: () -> Unit) {
                 listOf(false to "شمسی", true to "میلادی").forEach { (value, label) ->
                     Row(Modifier.fillMaxWidth().clickable { CalendarChoice.choose(context, value) },
                         verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(CalendarChoice.gregorian == value, { CalendarChoice.choose(context, value) })
+                        RadioDot(CalendarChoice.gregorian == value) { CalendarChoice.choose(context, value) }
                         T(label)
                     }
                 }
@@ -763,7 +781,7 @@ internal fun PickerBox(names: List<String>, selected: String, title: String, add
                     if (types.isNotEmpty()) Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
                         types.forEach {
                             Row(Modifier.clickable { type = it }, verticalAlignment = Alignment.CenterVertically) {
-                                RadioButton(type == it, { type = it })
+                                RadioDot(type == it) { type = it }
                                 T(it, size = 13)
                             }
                         }

@@ -171,7 +171,7 @@ fun rememberBackupActions(): BackupActions {
             androidx.compose.foundation.layout.Row(
                 androidx.compose.ui.Modifier.clickable { withPhotos = !withPhotos },
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                androidx.compose.material3.Checkbox(withPhotos, { withPhotos = it })
+                CheckTick(withPhotos) { withPhotos = it }
                 T("همراه با عکس‌ها")
             }
         },

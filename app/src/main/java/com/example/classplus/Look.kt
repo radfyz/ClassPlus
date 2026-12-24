@@ -85,7 +85,7 @@ internal fun LookDialog(close: () -> Unit) {
         T(title, Modifier.padding(top = 8.dp), 13, Accent)
         names.forEachIndexed { i, name ->
             Row(Modifier.fillMaxWidth().clickable { if (i != chosen) pick(i) }, verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(i == chosen, { if (i != chosen) pick(i) })
+                RadioDot(i == chosen) { if (i != chosen) pick(i) }
                 T(name)
             }
         }

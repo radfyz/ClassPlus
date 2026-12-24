@@ -2,6 +2,10 @@ package com.example.classplus
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.Color
@@ -182,6 +186,25 @@ internal fun TickBox(checked: Boolean) = Canvas(Modifier.size(16.dp)) {
         val w = 1.dp.toPx()
         drawRoundRect(Color(0xFF3C3C3C), Offset(w / 2, w / 2), androidx.compose.ui.geometry.Size(size.width - w, size.height - w),
             corner, style = Stroke(w))
+    }
+}
+
+// The same box as TickBox, with a full-size touch area
+@Composable
+internal fun CheckTick(checked: Boolean, change: (Boolean) -> Unit) = Box(
+    Modifier.size(40.dp).toggleable(checked, role = Role.Checkbox, onValueChange = change),
+    Alignment.Center) { TickBox(checked) }
+
+// Radio button: a blue disc with a white dot when chosen, a thin grey ring when not
+@Composable
+internal fun RadioDot(selected: Boolean, onClick: () -> Unit) = Box(
+    Modifier.size(40.dp).selectable(selected, role = Role.RadioButton, onClick = onClick),
+    Alignment.Center) {
+    Canvas(Modifier.size(18.dp)) {
+        if (selected) {
+            drawCircle(Color(0xFF5598E7))
+            drawCircle(Color.White, 3.2.dp.toPx())
+        } else drawCircle(Color(0xFF4D4D4B), size.minDimension / 2 - .5.dp.toPx(), style = Stroke(1.dp.toPx()))
     }
 }
 

@@ -152,9 +152,9 @@ internal fun ClassReport(close: () -> Unit) {
                 Choice("کلاس", cls, classes) { cls = classes[it]; subject = null }
                 Choice("درس", subject ?: "همه", listOf("همه") + subjects) { subject = if (it == 0) null else subjects[it - 1] }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(grades, { grades = it }); T("نمره‌ها")
+                    CheckTick(grades) { grades = it }; T("نمره‌ها")
                     Spacer(Modifier.width(12.dp))
-                    Checkbox(attendance, { attendance = it }); T("حضور و غیاب")
+                    CheckTick(attendance) { attendance = it }; T("حضور و غیاب")
                 }
                 Row {
                     TextButton({ export(true) }, enabled = ready) { T("خروجی PDF") }

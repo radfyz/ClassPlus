@@ -464,7 +464,7 @@ private fun Timetable(year: Int, school: String, classes: List<String>, history:
                     if (classes.isEmpty()) T("اول از بالای همین صفحه کلاس بسازید.")
                     (classes + "").forEach {
                         Row(Modifier.fillMaxWidth().clickable { chosen = it }, verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(chosen == it, { chosen = it })
+                            RadioDot(chosen == it) { chosen = it }
                             T(it.ifEmpty { "بدون کلاس" })
                         }
                     }
@@ -545,7 +545,7 @@ private fun Bells(year: Int, school: String, close: () -> Unit) {
                     Field("شروع", from) { from = it }
                     Field("پایان", to) { to = it }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(shift, { shift = it })
+                        CheckTick(shift) { shift = it }
                         T("زنگ‌های بعدی هم جابه‌جا شوند", size = 13)
                     }
                 }

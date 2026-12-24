@@ -162,7 +162,7 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
                         runCatching {
                             camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.share", File(dir, pending)))
                         }.onFailure { Toast.makeText(context, "دوربین باز نشد.", Toast.LENGTH_SHORT).show() }
-                    }, Alignment.Center) {
+                    }, Alignment.CenterEnd) {
                         Canvas(Modifier.size(28.dp, 22.dp)) {
                             val line = Stroke(2.dp.toPx())
                             drawRoundRect(Accent, Offset(0f, size.height * .18f), Size(size.width, size.height * .82f),
@@ -206,10 +206,11 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
                         }
                     }
                 }
-                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.Top) {
                     // Arrows keep their usual sides even in the RTL layout
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        Row {
+                        // Cancels the empty space around the icon, so it reaches the right edge
+                        Row(Modifier.offset(x = 16.dp)) {
                             ArrowButton(false, past.isNotEmpty()) { undo() }
                             ArrowButton(true, future.isNotEmpty()) { redo() }
                         }
@@ -217,43 +218,47 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
                     // Delete the last part; holding keeps deleting, and one undo brings the whole run back
                     val fill = if (parts.isNotEmpty()) Ink.copy(alpha = .7f) else Color.DarkGray
                     val cross = MaterialTheme.colorScheme.surface
-                    Box(Modifier.size(64.dp, 48.dp)
-                        .semantics {
-                            contentDescription = "حذف آخرین بارم"
-                            onClick { if (parts.isNotEmpty()) change(parts.dropLast(1)); true }
-                        }
-                        .pointerInput(Unit) {
-                            detectTapGestures(onPress = {
-                                if (parts.isEmpty()) return@detectTapGestures
-                                change(parts.dropLast(1))
-                                val repeat = scope.launch {
-                                    delay(400)
-                                    while (parts.isNotEmpty()) {
-                                        parts = parts.dropLast(1)
-                                        delay(100)
+                    Column(horizontalAlignment = Alignment.End) {
+                        Box(Modifier.size(64.dp, 48.dp)
+                            .semantics {
+                                contentDescription = "حذف آخرین بارم"
+                                onClick { if (parts.isNotEmpty()) change(parts.dropLast(1)); true }
+                            }
+                            .pointerInput(Unit) {
+                                detectTapGestures(onPress = {
+                                    if (parts.isEmpty()) return@detectTapGestures
+                                    change(parts.dropLast(1))
+                                    val repeat = scope.launch {
+                                        delay(400)
+                                        while (parts.isNotEmpty()) {
+                                            parts = parts.dropLast(1)
+                                            delay(100)
+                                        }
                                     }
-                                }
-                                try { tryAwaitRelease() } finally { repeat.cancel() }
-                            })
-                        }, Alignment.Center) {
-                        // Points right, towards where the list shrinks in this RTL screen
-                        Canvas(Modifier.size(30.dp, 21.dp)) {
-                            val w = size.width
-                            val h = size.height
-                            drawPath(Path().apply {
-                                moveTo(0f, 0f); lineTo(w * .66f, 0f); lineTo(w, h / 2)
-                                lineTo(w * .66f, h); lineTo(0f, h); close()
-                            }, fill)
-                            val x = w * .39f
-                            val r = h * .2f
-                            drawLine(cross, Offset(x - r, h / 2 - r), Offset(x + r, h / 2 + r), 2.dp.toPx(), StrokeCap.Round)
-                            drawLine(cross, Offset(x - r, h / 2 + r), Offset(x + r, h / 2 - r), 2.dp.toPx(), StrokeCap.Round)
+                                    try { tryAwaitRelease() } finally { repeat.cancel() }
+                                })
+                            }, Alignment.CenterEnd) {
+                            // Points right, towards where the list shrinks in this RTL screen
+                            Canvas(Modifier.size(30.dp, 21.dp)) {
+                                val w = size.width
+                                val h = size.height
+                                drawPath(Path().apply {
+                                    moveTo(0f, 0f); lineTo(w * .66f, 0f); lineTo(w, h / 2)
+                                    lineTo(w * .66f, h); lineTo(0f, h); close()
+                                }, fill)
+                                val x = w * .39f
+                                val r = h * .2f
+                                drawLine(cross, Offset(x - r, h / 2 - r), Offset(x + r, h / 2 + r), 2.dp.toPx(), StrokeCap.Round)
+                                drawLine(cross, Offset(x - r, h / 2 + r), Offset(x + r, h / 2 - r), 2.dp.toPx(), StrokeCap.Round)
+                            }
                         }
+                        // How many parts have been entered
+                        T("${faNumber(parts.size)} مورد", size = 12, color = Accent)
                     }
                 }
                 T("جمع بارم = ${faCenti(total)}", Modifier.fillMaxWidth().combinedClickable(onLongClick = {
                     clipboard.setText(AnnotatedString(plainCenti(total)))
-                }) {}.padding(8.dp), 22, if (total > top) Color.Red else Color.Unspecified)
+                }) {}.padding(vertical = 8.dp), 22, if (total > top) Color.Red else Color.Unspecified)
                 T(if (total > top) "${faCenti(total - top)} بیشتر از سقف"
                   else if (total == top) "دقیقاً به سقف رسیدی ✓" else "${faCenti(top - total)} مونده", size = 12, color = Accent)
                 for (r in 0 until 3) Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
