@@ -55,14 +55,14 @@ internal fun EditButton(onClick: () -> Unit) = IconButton(onClick) {
 }
 
 @Composable
-internal fun TrashButton(onClick: () -> Unit) = IconButton(onClick) {
+internal fun TrashButton(enabled: Boolean = true, onClick: () -> Unit) = IconButton(onClick, enabled = enabled) {
     // Rounded bin with a handle on the lid and two lines inside, drawn on a 24x24 grid
     Canvas(Modifier.size(20.dp)) {
         val bin = PathParser().parsePathString(
             "M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6v13a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V6M10 11v5M14 11v5"
         ).toPath()
         scale(size.width / 24f, pivot = Offset.Zero) {
-            drawPath(bin, Accent, style = Stroke(2.1f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(bin, if (enabled) Accent else Color.DarkGray, style = Stroke(2.1f, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
     }
 }

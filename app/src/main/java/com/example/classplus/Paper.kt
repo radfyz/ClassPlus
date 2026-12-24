@@ -229,6 +229,8 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
                             ArrowButton(true, future.isNotEmpty()) { redo() }
                         }
                     }
+                    // Clears all parts at once; one undo brings them back
+                    TrashButton(parts.isNotEmpty()) { change(emptyList()) }
                     // Delete the last part; holding keeps deleting, and one undo brings the whole run back
                     val fill = if (parts.isNotEmpty()) Ink.copy(alpha = .7f) else Color.DarkGray
                     val cross = MaterialTheme.colorScheme.surface

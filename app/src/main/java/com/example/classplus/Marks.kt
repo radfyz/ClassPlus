@@ -53,9 +53,9 @@ internal fun Marks.tapped(key: String, pen: Int) =
 @Composable
 internal fun MarkBar(marks: Marks, pen: Int, choose: (Int) -> Unit, rename: (Int, String) -> Unit) {
     var editing by remember { mutableStateOf<Int?>(null) }
-    Column(Modifier.padding(horizontal = 8.dp)) {
+    Column {
         for (mark in 1..2) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).height(44.dp)
+            Row(Modifier.height(44.dp)
                 .selectable(pen == mark, role = Role.RadioButton) { choose(if (pen == mark) 0 else mark) },
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(28.dp).clip(CircleShape)
@@ -66,9 +66,8 @@ internal fun MarkBar(marks: Marks, pen: Int, choose: (Int) -> Unit, rename: (Int
             }
             EditButton { editing = mark }
         }
-        TextButton({ choose(if (pen == ERASER) 0 else ERASER) }) {
-            T(if (pen == ERASER) "پاک‌کن ✓" else "پاک‌کن", size = 13, color = Accent)
-        }
+        T(if (pen == ERASER) "پاک‌کن ✓" else "پاک‌کن",
+            Modifier.clickable { choose(if (pen == ERASER) 0 else ERASER) }.padding(vertical = 12.dp), 13, Accent)
         if (pen != 0) T("روی خانه‌های جدول بزنید.", size = 12, color = Accent)
     }
     editing?.let { mark ->

@@ -210,12 +210,21 @@ fun Schedule(drafts: MutableMap<String, ClassList>, history: History, close: () 
     fun keep(key: String, on: Boolean) = prefs(context).edit().putString(key, if (on) "1" else "").apply()
     LaunchedEffect(selection.school) { addRecent(context, Recent("schedule", selection.school)) }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        if (allSchools) T("برنامهٔ هفتگی/ همهٔ مدارس", Modifier.padding(16.dp), 19)
+        if (allSchools) T("برنامهٔ هفتگی/ همهٔ مدارس", Modifier.padding(horizontal = 8.dp, vertical = 16.dp), 19)
         else PageHeader("برنامهٔ هفتگی", selection, history, editable = true)
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton({ year-- }) { T("▶", color = Accent) }
-            Box(Modifier.weight(1f), Alignment.Center) { T("سال تحصیلی ${shownYear(year)} تا ${shownYear(year) + 1}") }
-            TextButton({ year++ }) { T("◀", color = Accent) }
+        Row(Modifier.fillMaxWidth().padding(horizontal = if (allSchools) 8.dp else 12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            val label = "سال تحصیلی ${shownYear(year)} تا ${shownYear(year) + 1}"
+            if (allSchools) {
+                // Packed against the right edge, without the empty space a button keeps around it
+                T("▶", Modifier.clickable { year-- }.padding(top = 12.dp, bottom = 12.dp, end = 12.dp), color = Accent)
+                T(label)
+                T("◀", Modifier.clickable { year++ }.padding(12.dp), color = Accent)
+            } else {
+                TextButton({ year-- }) { T("▶", color = Accent) }
+                Box(Modifier.weight(1f), Alignment.Center) { T(label) }
+                TextButton({ year++ }) { T("◀", color = Accent) }
+            }
             val ready = if (allSchools) selection.schools.isNotEmpty() else selection.school.isNotEmpty()
             if (ready) ThemedShareButton { dark ->
                 shareWeek(context, year, if (allSchools) selection.schools else listOf(selection.school), allSchools, dark,
@@ -250,8 +259,7 @@ fun Schedule(drafts: MutableMap<String, ClassList>, history: History, close: () 
 
 @Composable
 private fun Option(label: String, checked: Boolean, change: (Boolean) -> Unit) = Row(
-    Modifier.fillMaxWidth().height(48.dp).toggleable(checked, role = Role.Checkbox, onValueChange = change)
-        .padding(horizontal = 16.dp),
+    Modifier.fillMaxWidth().height(48.dp).toggleable(checked, role = Role.Checkbox, onValueChange = change),
     verticalAlignment = Alignment.CenterVertically
 ) {
     TickBox(checked)
@@ -322,14 +330,15 @@ private fun AllSchoolsTimetable(year: Int, schools: List<String>, schoolFirst: B
     fun keep(new: Marks) { marks = new; saveMarks(context, year, new) }
 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
+      ProvideTextStyle(TextStyle(textAlign = TextAlign.Right)) {
         Row(Modifier.height(40.dp)) {
-            Cell(1.3f) { T("روز", size = 12, color = Accent) }
-            for (i in 1..columns) Cell(1f) { T("زنگ $i", size = 11, color = Accent) }
+            Cell(1.3f) { T("روز", Modifier.fillMaxWidth(), 12, Accent) }
+            for (i in 1..columns) Cell(1f) { T("زنگ $i", Modifier.fillMaxWidth(), 11, Accent) }
         }
         Days.forEachIndexed { day, name ->
             // A row grows when two schools use the same period
             Row(Modifier.height(IntrinsicSize.Min).heightIn(min = 58.dp)) {
-                Cell(1.3f) { T(name, size = 12) }
+                Cell(1.3f) { T(name, Modifier.fillMaxWidth(), 12) }
                 for (i in 0 until columns) {
                   // A period with no class in any school is shaded
                   val empty = weeks.all { (_, week) ->
@@ -345,16 +354,17 @@ private fun AllSchoolsTimetable(year: Int, schools: List<String>, schoolFirst: B
                   // Cells react only while a pen or the eraser is chosen
                   val tap = if (pen == 0) Modifier else Modifier.clickable { keep(marks.tapped(key, pen)) }
                   Cell(1f, fill, tap) {
-                    // Long school names wrap, so every line is centred
-                    ProvideTextStyle(TextStyle(textAlign = TextAlign.Center)) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    // Long school names wrap, so every line is aligned right
+                    ProvideTextStyle(TextStyle(textAlign = TextAlign.Right)) {
+                        Column(Modifier.fillMaxWidth()) {
                             weeks.forEach { (school, week) ->
                                 val className = if (i < periodCount(week, day)) week.optString("c${day}_$i") else ""
                                 if (className.isNotEmpty()) {
                                     val subject = week.optString("s${day}_$i")
                                         .ifEmpty { loadSubject(context, year, school, className) }
                                     allSchoolsLines(className, subject, shortSchool(school), schoolFirst, schoolOnly).forEach { (text, small) ->
-                                        if (small) T(text, size = 9, color = if (mark == null) Accent else Ink) else T(text, size = 11)
+                                        if (small) T(text, Modifier.fillMaxWidth(), 9, if (mark == null) Accent else Ink)
+                                        else T(text, Modifier.fillMaxWidth(), 11)
                                     }
                                 }
                             }
@@ -370,6 +380,7 @@ private fun AllSchoolsTimetable(year: Int, schools: List<String>, schoolFirst: B
             keep(marks.copy(labels = marks.labels.toMutableList().also { it[which - 1] = label }))
         }
         options()
+      }
     }
 }
 
