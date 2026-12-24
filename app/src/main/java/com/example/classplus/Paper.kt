@@ -60,7 +60,7 @@ import java.util.Locale
 // Scores are kept in hundredths so sums are exact
 private fun plainCenti(c: Int) = String.format(Locale.US, "%.2f", c / 100.0).trimEnd('0').trimEnd('.')
 private fun faCenti(c: Int) = plainCenti(c).map { if (it in '0'..'9') '۰' + (it - '0') else if (it == '.') '٫' else it }.joinToString("")
-// Keypad buttons always show two decimals
+// Keypad buttons and score boxes always show two decimals
 private fun faKey(c: Int) = String.format(Locale.US, "%.2f", c / 100.0)
     .map { if (it in '0'..'9') '۰' + (it - '0') else '٫' }.joinToString("")
 private fun JSONArray?.ints() = this?.let { a -> List(a.length()) { a.getInt(it) } } ?: emptyList()
@@ -144,33 +144,6 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
             Column(Modifier.safeDrawingPadding().padding(10.dp), Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     T(name, Modifier.weight(1f), 17)
-                    // Gallery icon
-                    Box(Modifier.size(48.dp).clickable { gallery.launch("image/*") }, Alignment.Center) {
-                        Canvas(Modifier.size(26.dp, 22.dp)) {
-                            val line = Stroke(2.dp.toPx())
-                            val w = size.width
-                            val h = size.height
-                            drawRoundRect(Accent, cornerRadius = CornerRadius(4.dp.toPx()), style = line)
-                            drawCircle(Accent, h * .1f, Offset(w * .3f, h * .32f))
-                            drawLine(Accent, Offset(w * .15f, h * .85f), Offset(w * .6f, h * .45f), line.width)
-                            drawLine(Accent, Offset(w * .6f, h * .45f), Offset(w * .92f, h * .75f), line.width)
-                        }
-                    }
-                    // Camera icon
-                    Box(Modifier.size(48.dp).clickable {
-                        pending = "${examId}_${System.currentTimeMillis()}.jpg"
-                        runCatching {
-                            camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.share", File(dir, pending)))
-                        }.onFailure { Toast.makeText(context, "دوربین باز نشد.", Toast.LENGTH_SHORT).show() }
-                    }, Alignment.CenterEnd) {
-                        Canvas(Modifier.size(28.dp, 22.dp)) {
-                            val line = Stroke(2.dp.toPx())
-                            drawRoundRect(Accent, Offset(0f, size.height * .18f), Size(size.width, size.height * .82f),
-                                CornerRadius(4.dp.toPx()), line)
-                            drawCircle(Accent, size.height * .22f, Offset(size.width / 2, size.height * .59f), style = line)
-                            drawRect(Accent, Offset(size.width * .32f, 0f), Size(size.width * .36f, size.height * .18f))
-                        }
-                    }
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
                     photos.forEachIndexed { i, f ->
@@ -201,7 +174,7 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
                                     if (c < row.size) Box(Modifier.weight(1f).height(44.dp)
                                         .clip(RoundedCornerShape(50)).background(ButtonFill)
                                         .clickable { change(parts.filterIndexed { j, _ -> j != i }) }, Alignment.Center) {
-                                        T(faCenti(row[c]), size = 17)
+                                        T(faKey(row[c]), size = 17)
                                     } else Spacer(Modifier.weight(1f))
                                     // Every box has a slot of the same width after it, with or without a plus
                                     Box(Modifier.width(18.dp), Alignment.Center) {
@@ -212,19 +185,49 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
                         }
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    T("جمع بارم = ${faCenti(total)}", Modifier.weight(1f).combinedClickable(onLongClick = {
-                        clipboard.setText(AnnotatedString(plainCenti(total)))
-                    }) {}.padding(vertical = 8.dp), 22, if (total > top) Color.Red else Color.Unspecified)
-                }
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     // The width of one keypad column: four of them with three 5dp gaps
                     val column = (maxWidth - 15.dp) / 4
                     Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            T("جمع بارم = ${faCenti(total)}", Modifier.weight(1f).combinedClickable(onLongClick = {
+                                clipboard.setText(AnnotatedString(plainCenti(total)))
+                            }) {}.padding(vertical = 8.dp), 22, if (total > top) Color.Red else Color.Unspecified)
+                            // Gallery icon
+                            Box(Modifier.size(48.dp).clickable { gallery.launch("image/*") }, Alignment.Center) {
+                                Canvas(Modifier.size(26.dp, 22.dp)) {
+                                    val line = Stroke(2.dp.toPx())
+                                    val w = size.width
+                                    val h = size.height
+                                    drawRoundRect(Accent, cornerRadius = CornerRadius(4.dp.toPx()), style = line)
+                                    drawCircle(Accent, h * .1f, Offset(w * .3f, h * .32f))
+                                    drawLine(Accent, Offset(w * .15f, h * .85f), Offset(w * .6f, h * .45f), line.width)
+                                    drawLine(Accent, Offset(w * .6f, h * .45f), Offset(w * .92f, h * .75f), line.width)
+                                }
+                            }
+                            // Camera icon, centred over the delete column
+                            Box(Modifier.width(column), Alignment.Center) {
+                                Box(Modifier.size(48.dp).clickable {
+                                    pending = "${examId}_${System.currentTimeMillis()}.jpg"
+                                    runCatching {
+                                        camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.share", File(dir, pending)))
+                                    }.onFailure { Toast.makeText(context, "دوربین باز نشد.", Toast.LENGTH_SHORT).show() }
+                                }, Alignment.Center) {
+                                    Canvas(Modifier.size(28.dp, 22.dp)) {
+                                        val line = Stroke(2.dp.toPx())
+                                        drawRoundRect(Accent, Offset(0f, size.height * .18f), Size(size.width, size.height * .82f),
+                                            CornerRadius(4.dp.toPx()), line)
+                                        drawCircle(Accent, size.height * .22f, Offset(size.width / 2, size.height * .59f), style = line)
+                                        drawRect(Accent, Offset(size.width * .32f, 0f), Size(size.width * .36f, size.height * .18f))
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
                         Box(Modifier.fillMaxWidth()) {
                             T(if (total > top) "${faCenti(total - top)} بیشتر از سقف"
                               else if (total == top) "دقیقاً به سقف رسیدی ✓" else "${faCenti(top - total)} مونده",
-                                Modifier.align(Alignment.CenterStart), 12, Accent)
+                                Modifier.align(Alignment.CenterStart), 17, Accent)
                             Box(Modifier.align(Alignment.CenterEnd).width(column), Alignment.Center) {
                                 T("(${faNumber(parts.size)} مورد)", size = 17, color = Accent)
                             }
