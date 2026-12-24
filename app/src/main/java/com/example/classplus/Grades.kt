@@ -537,9 +537,9 @@ private fun StudentGrades(heading: String, s: Student, exams: List<Exam>, close:
 private fun StatsIcon() = Canvas(Modifier.size(22.dp).semantics { contentDescription = "آمار" }) {
     val u = size.width / 24f
     fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
-        drawLine(Accent, Offset(x1 * u, y1 * u), Offset(x2 * u, y2 * u), 2f * u, StrokeCap.Round)
+        drawLine(Accent, Offset(x1 * u, y1 * u), Offset(x2 * u, y2 * u), 1.4f * u, StrokeCap.Round)
     line(3f, 21f, 21f, 21f)
-    listOf(5f to 13f, 10.5f to 4f, 16f to 9f).forEach { (x, top) ->
-        line(x, 21f, x, top); line(x, top, x + 3f, top); line(x + 3f, top, x + 3f, 21f)
+    listOf(4f to 13f, 10.25f to 4f, 16.5f to 9f).forEach { (x, top) ->
+        line(x, 21f, x, top); line(x, top, x + 3.5f, top); line(x + 3.5f, top, x + 3.5f, 21f)
     }
 }
