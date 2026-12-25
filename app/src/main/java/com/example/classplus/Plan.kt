@@ -257,6 +257,22 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
 
     fun use(id: Long) { store(context).edit().putString(planOfKey(school, className), id.toString()).apply() }
     fun update(p: Plan) { savePlans(context, loadPlans(context).map { if (it.id == p.id) p else it }); changes++ }
+    val xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    // Asks whether the sample form is shared or saved; the value is the sessions per week
+    var sample by remember { mutableStateOf<Int?>(null) }
+    // Kept while the system window for saving is open, also if the screen is rebuilt
+    var saving by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(2) }
+    val saveSample = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(xlsx)) { uri: Uri? ->
+        if (uri != null) {
+            val saved = runCatching {
+                context.assets.open("plan-$saving.xlsx").use { input ->
+                    context.contentResolver.openOutputStream(uri)!!.use { input.copyTo(it) }
+                }
+            }.isSuccess
+            android.widget.Toast.makeText(context, if (saved) "فایل ذخیره شد." else "فایل ذخیره نشد.",
+                android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
     // The name and sessions per week chosen in the dialog, kept while the file picker is open
     var importing by remember { mutableStateOf("" to 2) }
     val scope = rememberCoroutineScope()
@@ -457,13 +473,9 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                     Spacer(Modifier.height(8.dp))
                     // The two Excel buttons are secondary: outline only
                     // Ready-made form with one row per session, for the chosen number of sessions
-                    OutlinedButton({
-                        val file = java.io.File(java.io.File(context.cacheDir, "share").apply { mkdirs() },
-                            "lesson-plan-$perWeek-sessions.xlsx")
-                        context.assets.open("plan-$perWeek.xlsx").use { input -> file.outputStream().use { input.copyTo(it) } }
-                        sendFile(context, file, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                            "دریافت اکسل نمونه")
+                    OutlinedButton({ sample = perWeek
                     }, Modifier.fillMaxWidth().height(48.dp),
+                        border = androidx.compose.foundation.BorderStroke(0.5.dp, SoftLine),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Ink)) {
                         T("دریافت اکسل نمونه")
                     }
@@ -474,6 +486,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                         pickExcel.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                             "application/octet-stream"))
                     }, Modifier.fillMaxWidth().height(48.dp), enabled = subject.isNotBlank(),
+                        border = androidx.compose.foundation.BorderStroke(0.5.dp, SoftLine),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Ink)) {
                         T("بارگذاری از فایل اکسل", color = if (subject.isNotBlank()) Ink else Color.Gray)
                     }
@@ -481,6 +494,31 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                 }
             },
             confirmButton = { CancelButton { choosing = false } }
+        )
+    }
+    sample?.let { sessions ->
+        AlertDialog(
+            onDismissRequest = { sample = null },
+            title = { T("دریافت اکسل نمونه", size = 17) },
+            text = {
+                Column {
+                    // The system window lists internal storage, the SD card and other places
+                    Pill("ذخیره در گوشی / کارت حافظه", Modifier.fillMaxWidth()) {
+                        sample = null
+                        saving = sessions
+                        saveSample.launch("lesson-plan-$sessions-sessions.xlsx")
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Pill("اشتراک‌گذاری", Modifier.fillMaxWidth()) {
+                        sample = null
+                        val file = java.io.File(java.io.File(context.cacheDir, "share").apply { mkdirs() },
+                            "lesson-plan-$sessions-sessions.xlsx")
+                        context.assets.open("plan-$sessions.xlsx").use { input -> file.outputStream().use { input.copyTo(it) } }
+                        sendFile(context, file, xlsx, "دریافت اکسل نمونه")
+                    }
+                }
+            },
+            confirmButton = { CancelButton { sample = null } }
         )
     }
     if (helping) AlertDialog(
