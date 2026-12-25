@@ -625,20 +625,16 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
         },
         confirmButton = { CancelButton { sizing = false } }
     )
-    var fonts by remember { mutableStateOf(false) }
-    if (fonts) FontsDialog { fonts = false }
     pdf?.let { chosen ->
-        // The font list opens in place of this window, which comes back after it
-        if (!fonts) AlertDialog(
+        AlertDialog(
             onDismissRequest = { pdf = null },
             title = { T("خروجی PDF", size = 17) },
             text = {
                 Column {
-                    val font = outputFontId(context)
-                    Column(Modifier.fillMaxWidth().clickable { fonts = true }.padding(vertical = 8.dp)) {
-                        T("فونت: ${fontName(font)} ▼", size = 13, color = Accent)
-                        FontPreview(font)
-                    }
+                    // Only a part of the screen's height, so the two buttons below stay in view
+                    val height = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
+                    FontPicker(Modifier.heightIn(max = (height * 0.34f).dp))
+                    Spacer(Modifier.height(8.dp))
                     Pill("ذخیره در گوشی / کارت حافظه", Modifier.fillMaxWidth()) {
                         pdf = null
                         pdfId = chosen.id

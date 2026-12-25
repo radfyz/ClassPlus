@@ -18,7 +18,7 @@ internal fun tinyInPdf(context: Context, plan: Plan, pages: String, title: Strin
         typeface = outputTypeface(context)
         textSize = 5.5f
     }
-    return listOf(pages to 100, title to 110).any { (value, width) ->
+    return listOf(pdfText(pages) to 100, pdfText(title) to 110).any { (value, width) ->
         value.length > 20 && StaticLayout.Builder.obtain(value, 0, value.length, paint, width - 4)
             .setIncludePad(false).build().height > row - 1
     }
@@ -33,11 +33,17 @@ internal fun makePlanPdf(context: Context, plan: Plan): File {
         typeface = outputTypeface(context)
         color = Color.BLACK
     }
+    val body = outputTypeface(context)
+    val title = titleTypeface(context)
+    val heading = headingTypeface(context)
     val fill = Paint()
     val line = Paint().apply { color = Color.BLACK; style = Paint.Style.STROKE }
 
     // A boxed cell; the text wraps and gets smaller until it fits
-    fun cell(x: Float, y: Float, w: Float, h: Float, value: String, size: Float = 8f, back: Int = Color.WHITE, border: Float = 0.6f) {
+    fun cell(x: Float, y: Float, w: Float, h: Float, value: String, size: Float = 8f, back: Int = Color.WHITE, border: Float = 0.6f,
+             face: android.graphics.Typeface = body) {
+        val shown = pdfText(value)
+        text.typeface = face
         fill.color = back
         canvas.drawRect(x, y, x + w, y + h, fill)
         line.strokeWidth = border
@@ -45,7 +51,7 @@ internal fun makePlanPdf(context: Context, plan: Plan): File {
         var s = size
         fun layout(): StaticLayout {
             text.textSize = s
-            return StaticLayout.Builder.obtain(value, 0, value.length, text, (w - 4).toInt())
+            return StaticLayout.Builder.obtain(shown, 0, shown.length, text, (w - 4).toInt())
                 .setAlignment(Layout.Alignment.ALIGN_CENTER).setIncludePad(false).build()
         }
         var result = layout()
@@ -56,7 +62,7 @@ internal fun makePlanPdf(context: Context, plan: Plan): File {
         canvas.restore()
     }
 
-    cell(20f, 20f, 555f, 40f, "طرح درس سالانهٔ ${plan.name}", 15f, border = 0f)
+    cell(20f, 20f, 555f, 40f, "طرح درس سالانهٔ ${plan.name}", 15f, border = 0f, face = title)
     val grey = Color.rgb(217, 217, 217)
     val widths = listOf(40f, 100f, 110f)
     // Right to left: month, then week, pages and title of each half
@@ -65,11 +71,11 @@ internal fun makePlanPdf(context: Context, plan: Plan): File {
     // The whole table, from the header row down to the foot of the page
     val table = android.graphics.RectF(20f, top, 575f, 822f)
     canvas.startTable(table, 10f)
-    cell(x, top, 55f, 22f, "ماه", 10f, grey, 1.2f)
+    cell(x, top, 55f, 22f, "ماه", 10f, grey, 1.2f, face = heading)
     repeat(2) {
         listOf("هفته", "صفحات/فصل‌ها", "عناوین درس").forEachIndexed { i, label ->
             x -= widths[i]
-            cell(x, top, widths[i], 22f, label, 10f, grey, 1.2f)
+            cell(x, top, widths[i], 22f, label, 10f, grey, 1.2f, face = heading)
         }
     }
 
