@@ -375,7 +375,8 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
                     Modifier.fillMaxWidth().clickable { examMenu = true }.padding(vertical = 16.dp), 17)
                 DropdownMenu(examMenu, { examMenu = false }) {
                     exams.reversed().forEach { e ->
-                        DropdownMenuItem(
+                        MenuItem(
+                            selected = e.id == exam.id,
                             text = {
                                 Column {
                                     T(listOf(e.title, e.subject).filter { it.isNotEmpty() }.joinToString(" - "),
@@ -423,7 +424,7 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
             TextButton({ menu = true }) { T("مرتب‌سازی: ${sort.title} ▼", size = 13) }
             DropdownMenu(menu, { menu = false }) {
                 Sort.values().filter { it != Sort.CODE || showCode }.forEach { option ->
-                    DropdownMenuItem(text = { T(option.title) },
+                    MenuItem(selected = option == sort, text = { T(option.title) },
                         onClick = { menu = false; setSort(option); round++ })
                 }
             }

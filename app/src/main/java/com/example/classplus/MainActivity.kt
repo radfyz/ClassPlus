@@ -1,5 +1,6 @@
 package com.example.classplus
 
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -429,15 +430,16 @@ fun App(resumes: Int) {
                         Modifier.width((screen.screenWidthDp * 0.535f).dp).heightIn(max = (screen.screenHeightDp * 0.53f).dp)) {
                         // New items go above this one; settings stays at the bottom
                         val last = ClassDb.get(context).dao().setting("lastBackup")
-                        DropdownMenuItem(text = {
+                        MenuItem(icon = MenuGlyph.SAVE, text = {
                             Column {
                                 T("تهیهٔ پشتیبان")
                                 T("آخرین: " + (last?.let { showDate(it) } ?: "هنوز گرفته نشده"), size = 11, color = Accent)
                             }
                         }, onClick = { menu = false; backup.save() })
-                        DropdownMenuItem(text = { T("بازیابی پشتیبان") }, onClick = { menu = false; backup.load() })
-                        DropdownMenuItem(text = { T("راهنما") }, onClick = { menu = false; help = true })
-                        DropdownMenuItem(text = { T("دربارهٔ برنامه") }, onClick = { menu = false; about = true })
+                        MenuItem(icon = MenuGlyph.LOAD, text = { T("بازیابی پشتیبان") }, onClick = { menu = false; backup.load() })
+                        HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                        MenuItem(icon = MenuGlyph.HELP, text = { T("راهنما") }, onClick = { menu = false; help = true })
+                        MenuItem(icon = MenuGlyph.ABOUT, text = { T("دربارهٔ برنامه") }, onClick = { menu = false; about = true })
                         Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), Alignment.CenterEnd) {
                             SettingsButton { menu = false; settings = true }
                         }

@@ -115,7 +115,7 @@ private fun Choice(label: String, value: String, options: List<String>, pick: (I
     Box {
         T("$label: $value ▼", Modifier.fillMaxWidth().clickable { open = true }.padding(vertical = 12.dp))
         DropdownMenu(open, { open = false }) {
-            options.forEachIndexed { i, o -> DropdownMenuItem(text = { T(o) }, onClick = { pick(i); open = false }) }
+            options.forEachIndexed { i, o -> MenuItem(selected = o == value, text = { T(o) }, onClick = { pick(i); open = false }) }
         }
     }
 }

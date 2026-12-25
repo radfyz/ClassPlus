@@ -162,7 +162,7 @@ private fun TitleEntry(value: String, suggestions: List<Pair<String, PlanItem>>,
         DropdownMenu(open && suggestions.isNotEmpty(), { open = false },
                 properties = PopupProperties(focusable = false)) {
             suggestions.forEach { (label, item) ->
-                DropdownMenuItem(
+                MenuItem(
                     text = { Column { T(label, size = 11, color = Accent); T(item.title, size = 14) } },
                     onClick = { open = false; pick(item) })
             }
@@ -257,7 +257,7 @@ private fun AllSessions(logs: List<SessionLog>, startClass: String, startYear: I
                     TextButton({ menu = true }) { T("کلاس: $className ▼", size = 13) }
                     DropdownMenu(menu, { menu = false }) {
                         recorded.forEach {
-                            DropdownMenuItem(text = { T(it) }, onClick = { className = it; menu = false })
+                            MenuItem(selected = it == className, text = { T(it) }, onClick = { className = it; menu = false })
                         }
                     }
                 }
