@@ -129,7 +129,7 @@ internal fun readExcelPlan(c: Context, uri: Uri): ExcelPlan {
             used[current to week] = session + 1
             if (!filled) return@forEachIndexed
             val id = slot(current, week, session)
-            if (session !in 0..2 || id in items) skipped++
+            if (session !in 0 until MAX_SESSIONS || id in items) skipped++
             else items[id] = PlanItem(id, title, pages, solved, exam)
         }
     }

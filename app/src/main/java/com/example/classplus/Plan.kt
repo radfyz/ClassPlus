@@ -38,11 +38,15 @@ import org.json.JSONObject
 
 // A yearly lesson plan stands on its own; several classes, even of different schools, can use it
 // The id of an item is its place in the yearly table: month, week, session
-data class PlanItem(val id: Long, val title: String, val pages: String, val solved: String, val exam: Boolean = false)
+data class PlanItem(val id: Long, val title: String, val pages: String, val solved: String, val exam: Boolean = false,
+                    val daily: Map<String, String> = emptyMap())
 data class Plan(val id: Long, val name: String, val items: List<PlanItem>, val perWeek: Int = 2,
                 val khordad: Boolean = false)
 
 internal val MONTHS = listOf("مهر", "آبان", "آذر", "دی", "بهمن", "اسفند", "فروردین", "اردیبهشت", "خرداد")
+internal const val MAX_SESSIONS = 4
+private val GRADES = listOf("دهم", "یازدهم", "دوازدهم")
+private val FIELDS = listOf("ریاضی و فیزیک", "علوم تجربی", "علوم انسانی")
 internal val WEEKS = listOf("اول", "دوم", "سوم", "چهارم")
 private val ExamYellow = Color(0xFFFFEB3B)
 internal fun slot(month: Int, week: Int, session: Int) = (month * 100 + week * 10 + session + 1).toLong()
@@ -59,7 +63,8 @@ fun loadPlans(c: Context): List<Plan> {
             val o = items.getJSONObject(j)
             // Plans of version 1.36 were plain lists: they fill the table in order
             val id = o.getLong("id").let { if (it < 10000) it else slot(j / 8, j / 2 % 4, j % 2) }
-            PlanItem(id, o.getString("t"), o.getString("p"), o.getString("s"), o.optBoolean("e"))
+            PlanItem(id, o.getString("t"), o.getString("p"), o.getString("s"), o.optBoolean("e"),
+                o.optJSONObject("d")?.let { d -> d.keys().asSequence().associateWith { d.getString(it) } } ?: emptyMap())
         }, p.optInt("w", 2), p.optBoolean("k"))
     }
 }
@@ -68,7 +73,8 @@ private fun savePlans(c: Context, plans: List<Plan>) {
     val a = JSONArray()
     plans.forEach { p ->
         val items = JSONArray()
-        p.items.forEach { items.put(JSONObject().put("id", it.id).put("t", it.title).put("p", it.pages).put("s", it.solved).put("e", it.exam)) }
+        p.items.forEach { items.put(JSONObject().put("id", it.id).put("t", it.title).put("p", it.pages).put("s", it.solved).put("e", it.exam)
+            .put("d", JSONObject(it.daily))) }
         a.put(JSONObject().put("id", p.id).put("name", p.name).put("items", items).put("w", p.perWeek).put("k", p.khordad))
     }
     store(c).edit().putString("plans", a.toString()).apply()
@@ -110,6 +116,67 @@ fun tickPlan(c: Context, school: String, className: String,
     setPlanDone(c, school, className, done)
 }
 
+// A text box with a menu of ready choices; any other text can still be typed.
+// Each choice has a pencil, and the edited list is remembered.
+@Composable
+private fun ChoiceField(label: String, value: String, defaults: List<String>, change: (String) -> Unit) {
+    val context = LocalContext.current
+    var choices by remember {
+        val saved = store(context).getString("planChoices:$label", null)?.let { JSONArray(it) }
+        mutableStateOf(if (saved == null) defaults else List(saved.length()) { saved.getString(it) })
+    }
+    var open by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(-1) }
+    var removing by remember { mutableStateOf(-1) }
+    var text by remember { mutableStateOf("") }
+    Box {
+        OutlinedTextField(value, change, label = { T(label) }, singleLine = true,
+            trailingIcon = { IconButton({ open = true }) { T("▼", size = 12, color = Accent) } })
+        DropdownMenu(open, { open = false }) {
+            choices.forEachIndexed { i, c ->
+                DropdownMenuItem(
+                    text = { T(c, color = if (c == value) Accent else Ink) },
+                    onClick = { change(c); open = false },
+                    // Right to left: the pencil comes first, so the bin sits on its left
+                    trailingIcon = {
+                        Row {
+                            EditButton { editing = i; text = c; open = false }
+                            TrashButton { removing = i; open = false }
+                        }
+                    })
+            }
+            // One past the last row means a new choice
+            DropdownMenuItem(
+                text = { T("＋ افزودن", color = Accent) },
+                onClick = { editing = choices.size; text = ""; open = false })
+        }
+    }
+    // ConfirmDialog closes itself before it runs the action, so the row number is kept here
+    val row = removing
+    if (row >= 0) ConfirmDialog("«${choices[row]}» از فهرست حذف شود؟", { removing = -1 }) {
+        val left = choices.filterIndexed { i, _ -> i != row }
+        choices = left
+        store(context).edit().putString("planChoices:$label", JSONArray(left).toString()).apply()
+    }
+    if (editing >= 0) AlertDialog(
+        onDismissRequest = { editing = -1 },
+        title = { T(if (editing == choices.size) "افزودن $label" else "ویرایش $label", size = 17) },
+        text = { OutlinedTextField(text, { text = it }, singleLine = true) },
+        confirmButton = {
+            TextButton({
+                val new = text.trim()
+                val adding = editing == choices.size
+                // A new choice is selected right away, and so is a renamed one that was selected
+                if (adding || value == choices[editing]) change(new)
+                choices = if (adding) (choices + new).distinct() else choices.mapIndexed { i, c -> if (i == editing) new else c }
+                store(context).edit().putString("planChoices:$label", JSONArray(choices).toString()).apply()
+                editing = -1
+            }, enabled = text.isNotBlank()) { T("ثبت") }
+        },
+        dismissButton = { CancelButton { editing = -1 } }
+    )
+}
+
 @Composable
 internal fun PlanIcon(color: Color = Ink) = Canvas(Modifier.size(22.dp)) {
     val w = 1.6.dp.toPx()
@@ -142,6 +209,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
     var choosing by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<PlanItem?>(null) }
     var deleting by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf<String?>(null) }
     var helping by remember { mutableStateOf(false) }
     var clearingKhordad by remember { mutableStateOf(false) }
 
@@ -170,22 +238,55 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
         }
     }
 
+    var daily by remember { mutableStateOf(false) }
+
     Column(Modifier.fillMaxSize()) {
-        PageHeader("طرح درس سالانه", selection, history)
+        PageHeader("طرح درس", selection, history)
         if (ready) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-            if (plan != null) Pill(plan.name, Modifier.fillMaxWidth()) { choosing = true }
+            var menu by remember { mutableStateOf(false) }
+            val back = if (Look.light) Color.White else Color.Black
+            if (plan != null) Pill("${plan.name}  ▼", Modifier.fillMaxWidth()) { menu = true }
             // Without a plan: a compact solid button with a plus, in the middle
-            else {
-                val back = if (Look.light) Color.White else Color.Black
-                Button({ choosing = true }, Modifier.align(Alignment.Center).height(48.dp),
+            else Button({ if (plans.isEmpty()) choosing = true else menu = true },
+                    Modifier.align(Alignment.Center).height(48.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = back)) {
                     T("＋  انتخاب یا ساخت طرح درس", color = back)
+                }
+            DropdownMenu(menu, { menu = false }, Modifier.fillMaxWidth(0.9f)) {
+                plans.forEach { p ->
+                    DropdownMenuItem(
+                        text = { T(if (p.id == plan?.id) "✓ ${p.name}" else p.name) },
+                        onClick = { use(p.id); changes++; menu = false },
+                        // The current plan carries its rename and delete icons
+                        trailingIcon = if (p.id != plan?.id) null else ({
+                            Row {
+                                EditButton { menu = false; renaming = p.name }
+                                TrashButton { menu = false; deleting = true }
+                            }
+                        })
+                    )
+                }
+                Button({ menu = false; choosing = true },
+                    Modifier.align(Alignment.CenterHorizontally).padding(8.dp).height(48.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = back)) {
+                    T("＋  افزودن طرح درس", color = back)
+                }
+            }
+        }
+        if (plan != null) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(false to "سالانه", true to "روزانه").forEach { (value, label) ->
+                TextButton({ daily = value }, Modifier.weight(1f)
+                    .border(2.dp, if (daily == value) Ink else Color.Transparent, RoundedCornerShape(10.dp))) {
+                    T(label, color = if (daily == value) Ink else Color.Gray)
                 }
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (plan == null) Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
                 T(if (ready) "برای این کلاس هنوز طرح درسی انتخاب نشده است." else "ابتدا مدرسه و کلاس را انتخاب کنید.", color = Accent)
+            } else if (daily) {
+                DailyPlans(plan) { new -> update(plan.copy(items = plan.items.map { if (it.id == new.id) new else it })) }
             } else {
                 // Opens at the current month
                 val month = remember {
@@ -251,7 +352,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
             }
         }
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill("خروجی PDF", Modifier.weight(1f), enabled = plan != null) { plan?.let { sharePlanPdf(context, it) } }
+            Pill(if (daily) "PDF سالانه" else "خروجی PDF", Modifier.weight(1f), enabled = plan != null) { plan?.let { sharePlanPdf(context, it) } }
             Pill("بستن", Modifier.weight(1f), onClick = close)
         }
     }
@@ -261,6 +362,8 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
         var grade by remember { mutableStateOf("") }
         var field by remember { mutableStateOf("") }
         var perWeek by remember { mutableStateOf(2) }
+        // Only 1 and 2 show at first; each tap on the plus reveals and selects the next number
+        var shown by remember { mutableStateOf(2) }
         val name = listOf(subject, grade, field).map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" ")
         fun create(items: List<PlanItem>, sessions: Int, khordad: Boolean = false) {
             val p = Plan(System.currentTimeMillis(), name, items, sessions, khordad)
@@ -269,34 +372,50 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
         }
         AlertDialog(
             onDismissRequest = { choosing = false },
-            title = { T("طرح درس‌ها", size = 17) },
+            title = { T("افزودن طرح درس", size = 17) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    plans.forEach { p ->
-                        TextButton({ use(p.id); changes++; choosing = false }) { T(if (p.id == plan?.id) "✓ ${p.name}" else p.name) }
-                    }
                     OutlinedTextField(subject, { subject = it }, label = { T("درس") }, singleLine = true)
-                    OutlinedTextField(grade, { grade = it }, label = { T("پایه") }, singleLine = true)
-                    OutlinedTextField(field, { field = it }, label = { T("رشته") }, singleLine = true)
+                    ChoiceField("پایه", grade, GRADES) { grade = it }
+                    ChoiceField("رشته", field, FIELDS) { field = it }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         T("جلسه در هفته:", size = 13)
-                        (1..3).forEach { n ->
-                            TextButton({ perWeek = n }) { T(faNumber(n), color = if (n == perWeek) Ink else Color.DarkGray) }
+                        (1..shown).forEach { n ->
+                            // The chosen number has a frame, so it stands out in both themes
+                            TextButton({ perWeek = n; if (n <= 2) shown = 2 },
+                                Modifier.weight(1f).padding(horizontal = 3.dp)
+                                    .border(2.dp, if (n == perWeek) Ink else Color.Transparent, RoundedCornerShape(10.dp)),
+                                contentPadding = PaddingValues(0.dp)) { T(faNumber(n), color = if (n == perWeek) Ink else Color.Gray) }
                         }
+                        if (shown < MAX_SESSIONS)
+                            TextButton({ shown++; perWeek = shown }, Modifier.weight(1f), contentPadding = PaddingValues(0.dp)) {
+                                T("＋", color = Ink)
+                            }
                     }
-                    TextButton({ create(emptyList(), perWeek) }, enabled = subject.isNotBlank()) { T("ساخت طرح خالی", size = 13) }
-                    TextButton({
+                    // Ready-made form with one row per session, for the chosen number of sessions
+                    Pill("دریافت اکسل نمونه", Modifier.fillMaxWidth()) {
+                        val file = java.io.File(java.io.File(context.cacheDir, "share").apply { mkdirs() },
+                            "lesson-plan-$perWeek-sessions.xlsx")
+                        context.assets.open("plan-$perWeek.xlsx").use { input -> file.outputStream().use { input.copyTo(it) } }
+                        sendFile(context, file, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            "دریافت اکسل نمونه")
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Pill("بارگذاری از فایل اکسل", Modifier.fillMaxWidth(), enabled = subject.isNotBlank()) {
                         importing = name to perWeek
                         choosing = false
                         pickExcel.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                             "application/octet-stream"))
-                    }, enabled = subject.isNotBlank()) { T("ورود از اکسل", size = 13) }
-                    TextButton({ helping = true }) { T("راهنما", size = 13) }
-                    if (plan != null) {
-                        TextButton({ create(plan.items, plan.perWeek, plan.khordad) }, enabled = subject.isNotBlank()) { T("کپی از طرح فعلی", size = 13) }
-                        TextButton({ update(plan.copy(name = name)); choosing = false }, enabled = subject.isNotBlank()) { T("تغییر نام طرح فعلی", size = 13) }
-                        TextButton({ choosing = false; deleting = true }) { T("حذف طرح فعلی", size = 13) }
                     }
+                    Spacer(Modifier.height(8.dp))
+                    // Solid, like the button that opens this window
+                    val back = if (Look.light) Color.White else Color.Black
+                    Button({ create(emptyList(), perWeek) }, Modifier.align(Alignment.CenterHorizontally).height(48.dp),
+                        enabled = subject.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = back)) {
+                        T("＋  پر کردن فرم", color = if (subject.isNotBlank()) back else Color.Gray)
+                    }
+                    TextButton({ helping = true }) { T("راهنما", size = 13) }
                 }
             },
             confirmButton = { CancelButton { choosing = false } }
@@ -304,15 +423,17 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
     }
     if (helping) AlertDialog(
         onDismissRequest = { helping = false },
-        title = { T("راهنمای ورود از اکسل", size = 17) },
+        title = { T("راهنمای بارگذاری از فایل اکسل", size = 17) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                 listOf(
-                    "ابتدا نام درس را بنویسید، سپس «ورود از اکسل» را بزنید و فایل را انتخاب کنید.",
+                    "ابتدا نام درس را بنویسید، سپس «بارگذاری از فایل اکسل» را بزنید و فایل را انتخاب کنید.",
+                    "اگر با لپ‌تاپ/PC کار می‌کنید، ابتدا فایل اکسل را دریافت کنید و پس از پر کردن، دوباره بارگذاری کنید.",
+                    "برای بیش از دو جلسه در هفته «＋» را بزنید (حداکثر چهار جلسه). طرح درس و اکسل نمونه با همان تعداد ساخته می‌شوند. با انتخاب عدد ۲ به حالت قبل برمی‌گردید.",
                     "فقط فایل xlsx و برگهٔ اول آن خوانده می‌شود.",
                     "ستون‌های «ماه»، «هفته» و «عناوین درس» لازم‌اند و «صفحات/فصل‌ها» اختیاری است.",
                     "فرم دو ستونه (هفتهٔ اول و دوم کنار هم) هم خوانده می‌شود.",
-                    "هر سطر یک جلسه است؛ هر هفته حداکثر سه جلسه.",
+                    "هر سطر یک جلسه است؛ هر هفته حداکثر چهار جلسه.",
                     "اگر در یک خانه فقط «...» باشد، آن خانه خالی حساب می‌شود.",
                     "جلسه‌ای که با «آزمون» شروع شود، آزمون (زرد) ثبت می‌شود.",
                     "طرح جدیدی ساخته می‌شود و طرح‌های قبلی تغییر نمی‌کنند."
@@ -320,6 +441,16 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
             }
         },
         confirmButton = { CancelButton { helping = false } }
+    )
+    val newName = renaming
+    if (newName != null && plan != null) AlertDialog(
+        onDismissRequest = { renaming = null },
+        title = { T("تغییر نام طرح", size = 17) },
+        text = { OutlinedTextField(newName, { renaming = it }, singleLine = true) },
+        confirmButton = {
+            TextButton({ update(plan.copy(name = newName.trim())); renaming = null }, enabled = newName.isNotBlank()) { T("ثبت") }
+        },
+        dismissButton = { CancelButton { renaming = null } }
     )
     if (deleting && plan != null) ConfirmDialog("طرح «${plan.name}» برای همهٔ کلاس‌ها حذف شود؟", { deleting = false }) {
         savePlans(context, loadPlans(context).filter { it.id != plan.id })
@@ -355,7 +486,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
             },
             confirmButton = {
                 SaveButton(title.isNotBlank() || exam) {
-                    val new = PlanItem(item.id, title.trim().ifEmpty { "آزمون" }, pages.trim(), solved.trim(), exam)
+                    val new = PlanItem(item.id, title.trim().ifEmpty { "آزمون" }, pages.trim(), solved.trim(), exam, item.daily)
                     update(plan.copy(items = if (exists) plan.items.map { if (it.id == item.id) new else it } else plan.items + new))
                     editing = null
                 }

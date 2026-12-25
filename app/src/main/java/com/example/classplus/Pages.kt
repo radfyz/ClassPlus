@@ -146,7 +146,7 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, openRost
         all.keys().asSequence().count { yearOf(it) == yearOf(date) && all.getJSONObject(it).optString(code) == status }
 
     newExamDate?.let { examDate ->
-        NewExam(start = examDate, cancel = { newExamDate = null }) { exam ->
+        NewExam(start = examDate, name = examTitle(context, school, className, examDate), cancel = { newExamDate = null }) { exam ->
             val key = "exams:$school\u001F$className"
             saveExams(context, key, loadExams(context, key) + exam)
             // From now on the tick follows the gradebook exam, also if it is moved or deleted
@@ -207,6 +207,11 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, openRost
                 }
             }
         }
+        val plannedTitle = remember(storeKey, date, changes, history.version) {
+            if (ready) examTitle(context, school, className, date) else ""
+        }
+        if (ready && date in marked && date !in graded && plannedTitle.isNotEmpty())
+            T("آزمون: $plannedTitle", Modifier.padding(horizontal = 16.dp), 13, Accent)
         // A marked session with no exam in the gradebook yet
         if (ready && !examsOnly && students.isNotEmpty() && date in marked && date !in graded)
             TextButton({ newExamDate = date }, Modifier.padding(horizontal = 16.dp),

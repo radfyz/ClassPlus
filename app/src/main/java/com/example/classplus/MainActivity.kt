@@ -250,12 +250,12 @@ private fun PageTabs(page: String, open: (String) -> Unit) {
     val shape = RoundedCornerShape(12.dp)
     Box(Modifier.fillMaxWidth().padding(top = 8.dp), Alignment.Center) {
         Row(Modifier.background(HeaderFill, shape).border(1.dp, outline, shape)) {
-            listOf("schedule" to "برنامهٔ هفتگی", "plan" to "طرح درس", "roster" to "لیست کلاسی",
+            listOf("schedule" to "برنامهٔ هفتگی", "calendar" to "تقویم درسی", "plan" to "طرح درس", "roster" to "لیست کلاسی",
                 "attendance" to "حضور و غیاب", "bank" to "بانک سوال", "grades" to "دفتر نمره").forEach { (id, title) ->
                 val selected = page == id
                 val tint = if (selected) Ink else Accent
                 Box(
-                    Modifier.size(width = 56.dp, height = 44.dp)
+                    Modifier.size(width = 48.dp, height = 44.dp)
                         .then(if (selected) Modifier.background(ButtonFill, shape).border(1.dp, outline, shape) else Modifier)
                         .clip(shape)
                         .selectable(selected, role = Role.Tab) { if (!selected) open(id) }
@@ -266,6 +266,7 @@ private fun PageTabs(page: String, open: (String) -> Unit) {
                     when (id) {
                         "schedule" -> GridIcon(false, tint)
                         "plan" -> PlanIcon(tint)
+                        "calendar" -> CalendarIcon(tint)
                         "roster" -> ListIcon(tint)
                         "grades" -> GradeIcon(tint)
                         "bank" -> BankIcon(tint)
@@ -343,6 +344,7 @@ fun App(resumes: Int) {
                     when (page) {
                         "schedule" -> Schedule(drafts, history) { page = "" }
                         "plan" -> LessonPlan(drafts, history) { page = "" }
+                        "calendar" -> ClassCalendar(drafts, history) { page = "" }
                         "bank" -> QuestionBank { page = "" }
                     "roster" -> Roster(drafts, history) { leaveRoster() }
                         "grades" -> Gradebook(drafts, history, { rosterBack = "grades"; page = "roster" },
@@ -362,6 +364,10 @@ fun App(resumes: Int) {
             NavigationDrawerItem(
                 icon = { GridIcon(false) }, label = { T("برنامهٔ هفتگی") }, selected = false,
                 onClick = { page = "schedule" }
+            )
+            NavigationDrawerItem(
+                icon = { CalendarIcon() }, label = { T("تقویم درسی") }, selected = false,
+                onClick = { page = "calendar" }
             )
             NavigationDrawerItem(
                 icon = { PlanIcon() }, label = { T("طرح درس") }, selected = false,

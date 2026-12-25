@@ -95,6 +95,10 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoste
     var exams by remember(school, className, history.version) { mutableStateOf(if (ready) loadExams(context, examsKey) else emptyList()) }
     var tab by remember { mutableStateOf(0) }
     var creating by remember { mutableStateOf(false) }
+    // The date of a calendar exam whose scores are about to be entered, or which is to be removed
+    var fromCalendar by remember(school, className) { mutableStateOf<String?>(null) }
+    var dropping by remember(school, className) { mutableStateOf<String?>(null) }
+    var planned by remember { mutableStateOf(0) }
     var editing by remember { mutableStateOf(exams.find { target?.page == "exam" && it.id == target.exam }) }
     var student by remember { mutableStateOf(students.find { target?.page == "student" && it.code == target.code }) }
 
@@ -155,6 +159,20 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoste
         }
         return
     }
+    fromCalendar?.let { date ->
+        NewExam(start = date, name = examTitle(context, school, className, date), cancel = { fromCalendar = null }) {
+            store(exams + it)
+            setExamDay(context, school, className, date, false)
+            fromCalendar = null
+        }
+        return
+    }
+    dropping?.let { date ->
+        ConfirmDialog("آزمون ${showDate(date)} از تقویم حذف شود؟", { dropping = null }) {
+            setExamDay(context, school, className, date, false)
+            planned++
+        }
+    }
     if (creating) {
         NewExam(cancel = { creating = false }) { creating = false; editing = it }
         return
@@ -187,9 +205,26 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoste
             if (!ready) Message("ابتدا مدرسه و کلاس را انتخاب کنید.")
             else if (students.isEmpty()) RosterHint(openRoster)
             else if (tab == 0) {
-                if (exams.isEmpty()) Message("هنوز آزمونی ثبت نشده.")
+                val pending = remember(school, className, exams, planned, history.version) {
+                    val year = yearOfDate(todayDate())
+                    val entered = exams.map { it.date }.toSet()
+                    loadMarkedExamDays(context, school, className)
+                        .filter { it !in entered && yearOfDate(it) == year }.sorted()
+                }
+                if (exams.isEmpty() && pending.isEmpty()) Message("هنوز آزمونی ثبت نشده.")
                 else {
                   LazyColumn {
+                    items(pending) { date ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f).clickable { fromCalendar = date }.padding(16.dp)) {
+                                T(examTitle(context, school, className, date).ifEmpty { "آزمون" })
+                                T("${showDate(date)}  |  " +
+                                    if (date < todayDate()) "برگزار نشده؟" else "در انتظار نمره", size = 12, color = Accent)
+                            }
+                            TrashButton { dropping = date }
+                        }
+                        HorizontalDivider(thickness = 0.5.dp, color = SoftLine)
+                    }
                     items(exams.reversed()) { e ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f).clickable { editing = e }.padding(16.dp)) {
@@ -242,8 +277,9 @@ internal fun RosterHint(open: () -> Unit) {
 }
 
 @Composable
-internal fun NewExam(old: Exam? = null, start: String? = null, cancel: () -> Unit, done: (Exam) -> Unit) {
-    var title by remember { mutableStateOf(old?.title ?: "") }
+internal fun NewExam(old: Exam? = null, start: String? = null, name: String = "", cancel: () -> Unit,
+                     done: (Exam) -> Unit) {
+    var title by remember { mutableStateOf(old?.title ?: name) }
     var subject by remember { mutableStateOf(old?.subject ?: "") }
     var date by remember { mutableStateOf(old?.date ?: start ?: todayDate()) }
     var max by remember { mutableStateOf(old?.let { plain(it.max) } ?: "20") }
