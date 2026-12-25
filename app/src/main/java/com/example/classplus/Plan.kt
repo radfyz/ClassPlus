@@ -1,7 +1,6 @@
 package com.example.classplus
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.unit.sp
@@ -59,6 +58,8 @@ internal val MONTHS = listOf("مهر", "آبان", "آذر", "دی", "بهمن",
 internal const val MAX_SESSIONS = 4
 // The session the class calendar asks the lesson plan page to open: its slot, and whether daily
 internal var planTarget: Pair<Long, Boolean>? = null
+// While a row is written in place, only the table is shown
+internal var planTyping by mutableStateOf(false)
 private val SUBJECTS = listOf("فیزیک ۱", "فیزیک ۲", "فیزیک ۳")
 private val GRADES = listOf("دهم", "یازدهم", "دوازدهم")
 private val FIELDS = listOf("ریاضی و فیزیک", "علوم تجربی", "علوم انسانی")
@@ -305,8 +306,14 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
 
     var daily by remember { mutableStateOf(target?.second == true) }
 
+    val typing = openRow != null && !daily && plan != null
+    SideEffect { planTyping = typing }
+    DisposableEffect(Unit) { onDispose { planTyping = false } }
+    // Here and not in the row, so it also works after the row is scrolled out of sight
+    BackHandler(typing) { openRow = null }
+
     Column(Modifier.fillMaxSize()) {
-        PageHeader(if (school.isEmpty()) "طرح درس" else "طرح درس/ " + shortSchool(school), selection, history)
+        if (!typing) PageHeader(if (school.isEmpty()) "طرح درس" else "طرح درس/ " + shortSchool(school), selection, history)
         if (ready && plans.isEmpty()) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
             // Without any plan: a compact solid button with a plus, in the middle
             val back = if (Look.light) Color.White else Color.Black
@@ -316,7 +323,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
             }
         }
         // The list of plans opens in place, shaped like the school and class boxes
-        else if (ready) {
+        else if (ready && !typing) {
             val me = remember { Any() }
             val open = OpenPicker.current === me
             fun collapse() { OpenPicker.current = null }
@@ -349,7 +356,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                 }
             }
         }
-        if (plan != null) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
+        if (plan != null && !typing) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(false to "سالانه", true to "روزانه").forEach { (value, label) ->
                 // Both are solid like the main buttons; the one not chosen is faded
@@ -373,8 +380,19 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                     ((m + 5) % 12).let { if (it < MONTHS.size) it else 0 }
                 }
                 val bySlot = plan.items.associateBy { it.id }
-                LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp),
-                        state = rememberLazyListState(target?.let { (it.first / 100).toInt() } ?: month)) {
+                val list = rememberLazyListState(target?.let { (it.first / 100).toInt() } ?: month)
+                val scope = rememberCoroutineScope()
+                // Goes on to the session after this one; after the last one, writing ends
+                fun next(from: Long) {
+                    val khordad = plan.khordad || plan.items.any { it.id / 100 == MONTHS.lastIndex.toLong() }
+                    val slots = (0 until if (khordad) MONTHS.size else MONTHS.lastIndex).flatMap { m ->
+                        WEEKS.indices.flatMap { w -> (0 until plan.perWeek).map { slot(m, w, it) } }
+                    }
+                    val to = slots.firstOrNull { it > from }
+                    openRow = to?.let { it to false }
+                    if (to != null && to / 100 != from / 100) scope.launch { list.scrollToItem((to / 100).toInt()) }
+                }
+                LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), state = list) {
                     items(MONTHS.size) { m ->
                         Column(Modifier.padding(bottom = 12.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, Line, RoundedCornerShape(12.dp))) {
                             T(MONTHS[m], Modifier.fillMaxWidth().background(ButtonFill).padding(6.dp).wrapContentWidth(), 17)
@@ -410,7 +428,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                                                     }, Alignment.Center) { if (item != null) TickBox(id in done) }
                                                 }
                                                 if (openRow?.first == id) key(plan.id, id) {
-                                                    InlineRow(item ?: PlanItem(id, "", "", ""), openRow?.second == true, tickBox,
+                                                    InlineRow(item ?: PlanItem(id, "", "", ""), openRow?.second == true,
                                                         save = { new ->
                                                             // Read again: typing is faster than the screen is rebuilt
                                                             val p = loadPlans(context).find { it.id == plan.id } ?: plan
@@ -425,6 +443,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                                                             }))
                                                         },
                                                         remove = if (item != null) ({ removing = id }) else null,
+                                                        next = { next(id) },
                                                         close = { openRow = null })
                                                 } else Row(Modifier.height(IntrinsicSize.Min)) {
                                                     Row(Modifier.weight(1f).background(if (yellow) ExamYellow else Color.Transparent)) {
@@ -453,7 +472,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!typing) Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill(if (daily) "PDF سالانه" else "خروجی PDF", Modifier.weight(1f), enabled = plan != null) { plan?.let { sharePlanPdf(context, it) } }
             Pill("بستن", Modifier.weight(1f), onClick = close)
         }
@@ -648,8 +667,8 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
 
 // One session written right in the table. Every change is saved at once
 @Composable
-private fun InlineRow(item: PlanItem, titleFirst: Boolean, tick: @Composable () -> Unit,
-                      save: (PlanItem) -> Unit, remove: (() -> Unit)?, close: () -> Unit) {
+private fun InlineRow(item: PlanItem, titleFirst: Boolean,
+                      save: (PlanItem) -> Unit, remove: (() -> Unit)?, next: () -> Unit, close: () -> Unit) {
     // A session marked only as an exam is stored with the word for exam as its title
     var title by remember { mutableStateOf(if (item.exam && item.title == "آزمون") "" else item.title) }
     var pages by remember { mutableStateOf(item.pages) }
@@ -657,9 +676,13 @@ private fun InlineRow(item: PlanItem, titleFirst: Boolean, tick: @Composable () 
     var exam by remember { mutableStateOf(item.exam) }
     var more by remember { mutableStateOf(false) }
     val first = remember { FocusRequester() }
-    val focus = LocalFocusManager.current
+    val second = remember { FocusRequester() }
+    // Whether the cursor is in the pages box, which comes before the title box
+    var inPages by remember { mutableStateOf(!titleFirst) }
     LaunchedEffect(Unit) { first.requestFocus() }
-    BackHandler(onBack = close)
+    val pagesBox = if (titleFirst) second else first
+    val titleBox = if (titleFirst) first else second
+    fun forward() { if (inPages) titleBox.requestFocus() else next() }
     fun store() = save(item.copy(title = title.trim().ifEmpty { if (exam) "آزمون" else "" },
         pages = pages.trim(), solved = solved.trim(), exam = exam))
 
@@ -670,7 +693,7 @@ private fun InlineRow(item: PlanItem, titleFirst: Boolean, tick: @Composable () 
             textStyle = TextStyle(color = Ink, fontSize = 12.sp, textAlign = TextAlign.Center),
             cursorBrush = SolidColor(Ink),
             keyboardOptions = KeyboardOptions(imeAction = action),
-            keyboardActions = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Next) }, onDone = { close() }),
+            keyboardActions = KeyboardActions(onNext = { forward() }, onDone = { close() }),
             decorationBox = { inner ->
                 Box(contentAlignment = Alignment.Center) {
                     if (value.isEmpty() && hint.isNotEmpty()) T(hint, size = 11, color = Color.Gray)
@@ -682,10 +705,9 @@ private fun InlineRow(item: PlanItem, titleFirst: Boolean, tick: @Composable () 
     Column(Modifier.fillMaxWidth().background(ButtonFill).border(0.5.dp, SoftLine)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Field(pages, { pages = it; store() },
-                Modifier.weight(1f).then(if (titleFirst) Modifier else Modifier.focusRequester(first)), ImeAction.Next)
+                Modifier.weight(1f).focusRequester(pagesBox).onFocusChanged { if (it.isFocused) inPages = true }, ImeAction.Next)
             Field(title, { title = it; store() },
-                Modifier.weight(1.2f).then(if (titleFirst) Modifier.focusRequester(first) else Modifier), ImeAction.Done)
-            tick()
+                Modifier.weight(1.2f).focusRequester(titleBox).onFocusChanged { if (it.isFocused) inPages = false }, ImeAction.Next)
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.clickable { exam = !exam; store() }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -696,6 +718,7 @@ private fun InlineRow(item: PlanItem, titleFirst: Boolean, tick: @Composable () 
             TextButton({ more = !more }) { T(if (more) "تمرین‌ها ▲" else "تمرین‌ها ▼", size = 12, color = Ink) }
             Spacer(Modifier.weight(1f))
             if (remove != null) TrashButton(onClick = remove)
+            Button({ forward() }, Modifier.padding(horizontal = 6.dp), colors = solidButtonColors()) { T("بعدی", size = 12, color = if (Look.light) Color.White else Color.Black) }
         }
         if (more) Field(solved, { solved = it; store() }, Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             ImeAction.Done, "مثال‌ها، فعالیت‌ها و تمرین‌ها")

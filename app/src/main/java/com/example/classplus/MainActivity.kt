@@ -338,7 +338,7 @@ fun App(resumes: Int) {
                     target = null
                     page = next
                 }
-                if (!(page == "roster" && rosterTyping)) PageTabs(page) { next ->
+                if (!(page == "roster" && rosterTyping) && !(page == "plan" && planTyping)) PageTabs(page) { next ->
                     if (unsavedScores?.invoke() == true) waiting = next else switchTo(next)
                 }
                 waiting?.let { next ->
