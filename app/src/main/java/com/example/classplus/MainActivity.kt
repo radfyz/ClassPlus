@@ -251,11 +251,11 @@ private fun PageTabs(page: String, open: (String) -> Unit) {
     Box(Modifier.fillMaxWidth().padding(top = 8.dp), Alignment.Center) {
         Row(Modifier.background(HeaderFill, shape).border(1.dp, outline, shape)) {
             listOf("schedule" to "برنامهٔ هفتگی", "plan" to "طرح درس", "roster" to "لیست کلاسی",
-                "attendance" to "حضور و غیاب", "grades" to "دفتر نمره").forEach { (id, title) ->
+                "attendance" to "حضور و غیاب", "bank" to "بانک سوال", "grades" to "دفتر نمره").forEach { (id, title) ->
                 val selected = page == id
                 val tint = if (selected) Ink else Accent
                 Box(
-                    Modifier.size(width = 64.dp, height = 44.dp)
+                    Modifier.size(width = 56.dp, height = 44.dp)
                         .then(if (selected) Modifier.background(ButtonFill, shape).border(1.dp, outline, shape) else Modifier)
                         .clip(shape)
                         .selectable(selected, role = Role.Tab) { if (!selected) open(id) }
@@ -268,6 +268,7 @@ private fun PageTabs(page: String, open: (String) -> Unit) {
                         "plan" -> PlanIcon(tint)
                         "roster" -> ListIcon(tint)
                         "grades" -> GradeIcon(tint)
+                        "bank" -> BankIcon(tint)
                         else -> GridIcon(true, tint)
                     }
                 }
@@ -342,6 +343,7 @@ fun App(resumes: Int) {
                     when (page) {
                         "schedule" -> Schedule(drafts, history) { page = "" }
                         "plan" -> LessonPlan(drafts, history) { page = "" }
+                        "bank" -> QuestionBank { page = "" }
                     "roster" -> Roster(drafts, history) { leaveRoster() }
                         "grades" -> Gradebook(drafts, history, { rosterBack = "grades"; page = "roster" },
                             target, { target = null }) { page = "" }
@@ -373,6 +375,10 @@ fun App(resumes: Int) {
             NavigationDrawerItem(
                 icon = { GridIcon(true) }, label = { T("حضور و غیاب") }, selected = false,
                 onClick = { page = "attendance" }
+            )
+            NavigationDrawerItem(
+                icon = { BankIcon() }, label = { T("بانک سوال") }, selected = false,
+                onClick = { page = "bank" }
             )
             NavigationDrawerItem(
                 icon = { GradeIcon() }, label = { T("دفتر نمره") }, selected = false,
@@ -620,6 +626,7 @@ class Selection(private val context: Context, private val drafts: MutableMap<Str
         if (new in schools) return false
         loadNames(context, "classes:$old").forEach { moveClass(old, it, new, it) }
         moveSchoolSchedules(context, old, new)
+        renameBankSchool(context, old, new)
         // Including the records of classes deleted earlier
         moveLogs(context, old, null, new, null)
         moveRecents(context, old, "", new, "")

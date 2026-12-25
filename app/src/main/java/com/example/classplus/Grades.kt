@@ -4,6 +4,8 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import android.content.Context
 import android.widget.Toast
@@ -30,6 +32,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
@@ -113,9 +116,10 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoste
         saveExams(context, examsKey, list)
     }
     deleting?.let { e ->
-        ConfirmDialog("این آزمون و نمره‌هایش حذف شود؟", { deleting = null }) {
+        ConfirmDialog("این آزمون، نمره‌ها و فایل‌هایش حذف شود؟", { deleting = null }) {
             history.clear()
             dropExamPhotos(context, e.id)
+            dropExamFiles(context, e.id)
             store(exams.filterNot { it.id == e.id })
         }
     }
@@ -134,14 +138,11 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoste
                 addRecent(context, Recent("exam", school, className, exam = saved.id))
                 editing = null
             },
-            delete = {
-                history.clear()
-                dropExamPhotos(context, exam.id)
-                exams = exams.filterNot { it.id == exam.id }
-                saveExams(context, examsKey, exams)
+            close = {
+                // A new exam that is left unsaved takes its files with it
+                if (exams.none { it.id == exam.id }) dropExamFiles(context, exam.id)
                 editing = null
-            },
-            close = { editing = null }) }
+            }) }
         return
     }
     changing?.let { old ->
@@ -187,13 +188,16 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoste
             else if (students.isEmpty()) RosterHint(openRoster)
             else if (tab == 0) {
                 if (exams.isEmpty()) Message("هنوز آزمونی ثبت نشده.")
-                else LazyColumn {
+                else {
+                  val withFiles = remember(exams) { examFiles(context).mapNotNull { photoExam(it) }.toSet() }
+                  LazyColumn {
                     items(exams.reversed()) { e ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f).clickable { editing = e }.padding(16.dp)) {
                                 T(listOf(e.title, e.subject).filter { it.isNotEmpty() }.joinToString("/ "))
                                 T("${showDate(e.date)}  |  از ${format(e.max)}", size = 12, color = Accent)
                             }
+                            if (e.id in withFiles) ClipIcon(16.dp)
                             IconButton({ progress = e.subject }) { ProgressIcon() }
                             IconButton({ stats = e }) { StatsIcon() }
                             EditButton { changing = e }
@@ -201,6 +205,7 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoste
                         }
                         HorizontalDivider(thickness = 0.5.dp, color = SoftLine)
                     }
+                  }
                 }
             } else LazyColumn {
                 items(students) { s ->
@@ -246,8 +251,14 @@ internal fun NewExam(old: Exam? = null, start: String? = null, cancel: () -> Uni
     val top = max.toDoubleOrNull() ?: 0.0
     // The highest score already saved; the new maximum can't be below it
     val best = old?.scores?.values?.mapNotNull { it.toDoubleOrNull() }?.maxOrNull() ?: 0.0
+    val context = LocalContext.current
+    // Fixed for the life of the form, so the files are stored under the id the exam gets
+    val id = remember { old?.id ?: System.currentTimeMillis() }
+    val files = remember { ExamFileChanges() }
     BackHandler { cancel() }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp), Arrangement.spacedBy(10.dp)) {
+      // The fields scroll, the buttons stay at the bottom
+      Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp)) {
         T(if (old == null) "آزمون جدید" else "ویرایش آزمون", size = 19)
         OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { T("عنوان آزمون") }, singleLine = true)
         OutlinedTextField(subject, { subject = it }, Modifier.fillMaxWidth(), label = { T("نام درس (اختیاری)") }, singleLine = true)
@@ -258,17 +269,20 @@ internal fun NewExam(old: Exam? = null, start: String? = null, cancel: () -> Uni
             Box(Modifier.matchParentSize().clickable { picking = true })
         }
         if (picking) ExamDatePicker(date, { picking = false }) { date = it; picking = false }
+        ExamFileRows(id, title, files)
         OutlinedTextField(show(max), { max = cleanScore(it) }, Modifier.fillMaxWidth(), label = { T("سقف نمره") },
             singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
         if (top > 0 && top < best) T("سقف نمره نمی‌تواند کمتر از بالاترین نمرهٔ ثبت‌شده (${format(best)}) باشد.", size = 12, color = Accent)
-        Spacer(Modifier.weight(1f))
+      }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             IconPill(false, Modifier.weight(1f), onClick = cancel)
-            val valid = title.isNotBlank() && top > 0 && top >= best
-            fun result() = Exam(old?.id ?: System.currentTimeMillis(), title.trim(), subject.trim(), date.trim(), top,
-                old?.scores ?: emptyMap())
-            if (old == null && start == null) Pill("ادامه", Modifier.weight(1f), valid) { done(result()) }
-            else IconPill(true, Modifier.weight(1f), valid) { done(result()) }
+            val valid = title.isNotBlank() && top > 0 && top >= best && !files.busy
+            fun finish() {
+                files.save(context, id)
+                done(Exam(id, title.trim(), subject.trim(), date.trim(), top, old?.scores ?: emptyMap()))
+            }
+            if (old == null && start == null) Pill("ادامه", Modifier.weight(1f), valid) { finish() }
+            else IconPill(true, Modifier.weight(1f), valid) { finish() }
         }
     }
 }
@@ -277,34 +291,60 @@ internal fun NewExam(old: Exam? = null, start: String? = null, cancel: () -> Uni
 // Stays as chosen while the app is running.
 private var hideScores by mutableStateOf(false)
 
-// A small box for the app's password, checked when the keyboard's done key is pressed
+// A small box for the app's password, checked by its round tick or the keyboard's done key
 @Composable
 private fun PasswordBox(modifier: Modifier, right: () -> Unit) {
     val context = LocalContext.current
     var text by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(12.dp)
     LaunchedEffect(Unit) { focus.requestFocus() }
+    fun check() {
+        val problem = AppLock.check(context, text)
+        if (problem == null) right() else {
+            Toast.makeText(context, problem, Toast.LENGTH_SHORT).show()
+            text = ""
+        }
+    }
     BasicTextField(
         text, { text = it },
-        modifier.width(110.dp).height(38.dp).background(HeaderFill, shape).border(1.dp, Line, shape)
+        modifier.width(110.dp).height(38.dp).onFocusChanged { focused = it.isFocused }
             .focusRequester(focus),
         singleLine = true,
         textStyle = TextStyle(color = Ink, fontSize = 15.sp, textAlign = TextAlign.Center),
         cursorBrush = SolidColor(Accent),
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = {
-            val problem = AppLock.check(context, text)
-            if (problem == null) right() else {
-                Toast.makeText(context, problem, Toast.LENGTH_SHORT).show()
-                text = ""
-            }
-        }),
+        keyboardActions = KeyboardActions(onDone = { check() }),
         decorationBox = { field ->
-            Box(Modifier.padding(horizontal = 8.dp), Alignment.Center) {
-                if (text.isEmpty()) T("رمز رو بزن.", size = 13, color = Accent)
-                field()
+            // While in use the hint sits on the top right of the border, as in an outlined box.
+            // The border is a layer of its own so that it does not cross the hint.
+            val raised = focused || text.isNotEmpty()
+            Box(Modifier.fillMaxSize(), Alignment.Center) {
+                Box(Modifier.matchParentSize().border(1.dp, Line, shape))
+                // Room is kept at the end (the left side in RTL) for the tick
+                Box(Modifier.fillMaxWidth().padding(start = 8.dp, end = 38.dp), Alignment.Center) {
+                    if (!raised) T("رمز رو بزن.", size = 13, color = Accent)
+                    field()
+                }
+                Box(Modifier.align(Alignment.CenterEnd).padding(end = 4.dp).size(30.dp).clip(CircleShape)
+                        .background(ButtonFill).clickable(enabled = text.isNotEmpty()) { check() }
+                        .semantics { contentDescription = "تأیید رمز" }, Alignment.Center) {
+                    val color = if (text.isEmpty()) Color.DarkGray else Accent
+                    Canvas(Modifier.size(18.dp)) {
+                        val w = 2.dp.toPx()
+                        drawLine(color, Offset(size.width * 0.2f, size.height * 0.52f),
+                            Offset(size.width * 0.4f, size.height * 0.72f), w, StrokeCap.Round)
+                        drawLine(color, Offset(size.width * 0.4f, size.height * 0.72f),
+                            Offset(size.width * 0.8f, size.height * 0.3f), w, StrokeCap.Round)
+                    }
+                }
+                if (raised) T("رمز رو بزن.", Modifier.align(Alignment.TopStart).padding(start = 8.dp)
+                    .layout { m, c ->
+                        val label = m.measure(c.copy(minWidth = 0, minHeight = 0))
+                        layout(label.width, label.height) { label.place(0, -label.height / 2) }
+                    }.background(PageBg).padding(horizontal = 4.dp), 11, Accent)
             }
         }
     )
@@ -342,7 +382,7 @@ private fun EyeIcon(closed: Boolean) =
 @Composable
 private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String, chosenSort: Sort, setSort: (Sort) -> Unit,
                        codeChecked: Boolean, setShowCode: (Boolean) -> Unit, exam: Exam, students: List<Student>, exists: Boolean,
-                       save: (Exam) -> Unit, delete: () -> Unit, close: () -> Unit) {
+                       save: (Exam) -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val scores = remember(exam.id) { mutableStateMapOf<String, String>().apply { putAll(exam.scores) } }
@@ -436,6 +476,7 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
                     }
                 }
             }
+            ExamFilesButton(exam.id, exam.title)
             if (exists) ThemedShareButton(allowed = {
                 val bad = scores.values.any { wrong(it) }
                 if (bad) Toast.makeText(context, "نمره‌های قرمز بیشتر از سقف یا نادرست هستند.", Toast.LENGTH_LONG).show()
@@ -461,7 +502,6 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
                         (if (showCode && s.nationalCode.isNotBlank()) s.nationalCode else "${s.first} ${s.last}") to if (v == ABSENT) "غایب" else if (v.isEmpty()) "-" else show(v)
                     }, dark)
             }
-            if (exists) TrashButton { ask = "delete" }
         }
         SearchBox(query) { query = it }
         BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(48.dp)) {
@@ -554,10 +594,9 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
     ask?.let { what ->
         AlertDialog(
             onDismissRequest = { ask = null },
-            text = { T(if (what == "delete") "این آزمون و نمره‌هایش حذف شود؟" else if (what == "switch") "نمره‌ها ثبت نشده‌اند. بدون ثبت به آزمون دیگر می‌روید؟"
+            text = { T(if (what == "switch") "نمره‌ها ثبت نشده‌اند. بدون ثبت به آزمون دیگر می‌روید؟"
                 else "نمره‌ها ثبت نشده‌اند. خارج می‌شوید؟") },
             confirmButton = { SaveButton(label = "بله") { ask = null; when (what) {
-                "delete" -> delete()
                 "switch" -> target?.let(open)
                 else -> close()
             } } },

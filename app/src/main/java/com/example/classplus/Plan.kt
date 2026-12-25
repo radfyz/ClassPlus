@@ -135,6 +135,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
     var choosing by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<PlanItem?>(null) }
     var deleting by remember { mutableStateOf(false) }
+    var clearingKhordad by remember { mutableStateOf(false) }
 
     fun use(id: Long) { store(context).edit().putString(planOfKey(school, className), id.toString()).apply() }
     fun update(p: Plan) { savePlans(context, loadPlans(context).map { if (it.id == p.id) p else it }); changes++ }
@@ -199,8 +200,11 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
                                         }
                                     }
                                 }
-                                if (unused) TextButton({ update(plan.copy(khordad = false)) }, Modifier.fillMaxWidth()) {
-                                    T("خرداد فقط آزمون است", size = 13)
+                                // Back to exams only; written sessions are deleted after a question
+                                if (last) Box(Modifier.fillMaxWidth(), Alignment.CenterEnd) {
+                                    TrashButton {
+                                        if (unused) update(plan.copy(khordad = false)) else clearingKhordad = true
+                                    }
                                 }
                             }
                         }
@@ -256,6 +260,10 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
     if (deleting && plan != null) ConfirmDialog("طرح «${plan.name}» برای همهٔ کلاس‌ها حذف شود؟", { deleting = false }) {
         savePlans(context, loadPlans(context).filter { it.id != plan.id })
         deleting = false; changes++
+    }
+    if (clearingKhordad && plan != null) ConfirmDialog("جلسه‌های خرداد طرح «${plan.name}» برای همهٔ کلاس‌ها حذف شود؟", { clearingKhordad = false }) {
+        update(plan.copy(items = plan.items.filter { it.id / 100 != MONTHS.lastIndex.toLong() }, khordad = false))
+        clearingKhordad = false
     }
     if (plan != null) editing?.let { item ->
         var title by remember(item.id) { mutableStateOf(item.title) }

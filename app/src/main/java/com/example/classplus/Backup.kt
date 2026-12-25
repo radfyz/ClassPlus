@@ -87,8 +87,10 @@ class BackupActions(val save: () -> Unit, val load: () -> Unit)
 
 private const val DATA = "backup.json"
 private const val PHOTOS = "photos/"
+private const val EXAM_FILES = "examfiles/"
+private const val BANK_FILES = "bankfiles/"
 
-// A zip of the data and the photos, written one file at a time so memory is not filled
+// A zip of the data, the photos and the exam files, written one file at a time so memory is not filled
 private fun writeZip(c: Context, uri: Uri, text: String, photos: Boolean) {
     val exams = ClassDb.get(c).dao().allExams().map { it.id }.toSet()
     ZipOutputStream(c.contentResolver.openOutputStream(uri, "wt")!!).use { zip ->
@@ -97,6 +99,14 @@ private fun writeZip(c: Context, uri: Uri, text: String, photos: Boolean) {
         photoFiles(c).filter { photos && it.length() > 0 && photoExam(it) in exams }.forEach { photo ->
             zip.putNextEntry(ZipEntry(PHOTOS + photo.name))
             photo.inputStream().use { it.copyTo(zip) }
+        }
+        examFiles(c).filter { photos && it.length() > 0 && photoExam(it) in exams }.forEach { file ->
+            zip.putNextEntry(ZipEntry(EXAM_FILES + file.name))
+            file.inputStream().use { it.copyTo(zip) }
+        }
+        bankFiles(c).filter { photos && it.length() > 0 && it.extension != "tmp" }.forEach { file ->
+            zip.putNextEntry(ZipEntry(BANK_FILES + file.name))
+            file.inputStream().use { it.copyTo(zip) }
         }
     }
 }
@@ -112,6 +122,19 @@ private fun restorePhotos(c: Context, f: File) {
     if (!isZip(f)) return
     val dir = File(c.filesDir, "photos").apply { mkdirs() }
     ZipFile(f).use { zip ->
+        val examDir = File(c.filesDir, "examfiles").apply { mkdirs() }
+        zip.entries().asSequence().filter { it.name.startsWith(EXAM_FILES) && !it.isDirectory }.forEach { entry ->
+            val name = File(entry.name).name
+            // The restored file replaces one of another type for the same exam and kind
+            examFiles(c).filter { it.name.substringBeforeLast('.') == name.substringBeforeLast('.') }.forEach { it.delete() }
+            zip.getInputStream(entry).use { input -> File(examDir, name).outputStream().use { input.copyTo(it) } }
+        }
+        val bankDir = File(c.filesDir, "bankfiles").apply { mkdirs() }
+        zip.entries().asSequence().filter { it.name.startsWith(BANK_FILES) && !it.isDirectory }.forEach { entry ->
+            zip.getInputStream(entry).use { input ->
+                File(bankDir, File(entry.name).name).outputStream().use { input.copyTo(it) }
+            }
+        }
         zip.entries().asSequence().filter { it.name.startsWith(PHOTOS) && !it.isDirectory }.forEach { entry ->
             // Only the bare name, so nothing is written outside the photo folder
             zip.getInputStream(entry).use { input ->
@@ -172,7 +195,7 @@ fun rememberBackupActions(): BackupActions {
                 androidx.compose.ui.Modifier.clickable { withPhotos = !withPhotos },
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 CheckTick(withPhotos) { withPhotos = it }
-                T("همراه با عکس‌ها")
+                T("همراه با عکس‌ها و فایل‌ها")
             }
         },
         confirmButton = { IconPill(true) {
