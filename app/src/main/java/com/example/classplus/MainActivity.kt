@@ -93,7 +93,7 @@ private fun styled(s: String) = buildAnnotatedString {
 internal fun solidButtonColors(): ButtonColors {
     val back = if (Look.light) Color.White else Color.Black
     return ButtonDefaults.buttonColors(containerColor = Ink, contentColor = back,
-        disabledContainerColor = Ink.copy(alpha = 0.8f), disabledContentColor = back.copy(alpha = 0.55f))
+        disabledContainerColor = Ink.copy(alpha = 0.5f), disabledContentColor = back.copy(alpha = 0.55f))
 }
 
 @Composable

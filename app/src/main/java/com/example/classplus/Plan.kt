@@ -1,6 +1,9 @@
 package com.example.classplus
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
@@ -56,6 +59,7 @@ internal val MONTHS = listOf("مهر", "آبان", "آذر", "دی", "بهمن",
 internal const val MAX_SESSIONS = 4
 // The session the class calendar asks the lesson plan page to open: its slot, and whether daily
 internal var planTarget: Pair<Long, Boolean>? = null
+private val SUBJECTS = listOf("فیزیک ۱", "فیزیک ۲", "فیزیک ۳")
 private val GRADES = listOf("دهم", "یازدهم", "دوازدهم")
 private val FIELDS = listOf("ریاضی و فیزیک", "علوم تجربی", "علوم انسانی")
 internal val WEEKS = listOf("اول", "دوم", "سوم", "چهارم")
@@ -249,6 +253,9 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
             plan?.items?.find { it.id == t.first } ?: PlanItem(t.first, "", "", "")
         })
     }
+    // The row of the yearly table being written in place, and the box that was tapped
+    var openRow by remember { mutableStateOf<Pair<Long, Boolean>?>(null) }
+    var removing by remember { mutableStateOf<Long?>(null) }
     var dailyOpen by remember { mutableStateOf(target?.takeIf { it.second }?.first) }
     var deleting by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<String?>(null) }
@@ -299,7 +306,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
     var daily by remember { mutableStateOf(target?.second == true) }
 
     Column(Modifier.fillMaxSize()) {
-        PageHeader("طرح درس", selection, history)
+        PageHeader(if (school.isEmpty()) "طرح درس" else "طرح درس/ " + shortSchool(school), selection, history)
         if (ready && plans.isEmpty()) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
             // Without any plan: a compact solid button with a plus, in the middle
             val back = if (Look.light) Color.White else Color.Black
@@ -345,9 +352,12 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
         if (plan != null) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(false to "سالانه", true to "روزانه").forEach { (value, label) ->
-                TextButton({ daily = value }, Modifier.weight(1f)
-                    .border(2.dp, if (daily == value) Ink else Color.Transparent, RoundedCornerShape(10.dp))) {
-                    T(label, color = if (daily == value) Ink else Color.Gray)
+                // Both are solid like the main buttons; the one not chosen is faded
+                val colors = solidButtonColors()
+                Button({ daily = value }, Modifier.weight(1f).height(48.dp),
+                    colors = if (daily == value) colors else ButtonDefaults.buttonColors(
+                        containerColor = Ink.copy(alpha = 0.5f), contentColor = colors.contentColor)) {
+                    T(label)
                 }
             }
         }
@@ -393,16 +403,39 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                                                 val item = bySlot[id]
                                                 val yellow = item?.exam == true
                                                 val ink = if (yellow) Color.Black else Ink
-                                                Row(Modifier.height(IntrinsicSize.Min)) {
-                                                    Row(Modifier.weight(1f).background(if (yellow) ExamYellow else Color.Transparent)
-                                                            .clickable { editing = item ?: PlanItem(id, "", "", "") }) {
-                                                        TableCell(Modifier.weight(1f)) { T(item?.pages?.ifBlank { null } ?: "…", size = 11, color = ink) }
-                                                        TableCell(Modifier.weight(1.2f)) { T(item?.title ?: "…", size = 11, color = ink) }
-                                                    }
+                                                val tickBox: @Composable () -> Unit = {
                                                     Box(Modifier.width(36.dp).heightIn(min = 40.dp).clickable(enabled = item != null) {
                                                         setPlanDone(context, school, className, if (id in done) done - id else done + id)
                                                         changes++
                                                     }, Alignment.Center) { if (item != null) TickBox(id in done) }
+                                                }
+                                                if (openRow?.first == id) key(plan.id, id) {
+                                                    InlineRow(item ?: PlanItem(id, "", "", ""), openRow?.second == true, tickBox,
+                                                        save = { new ->
+                                                            // Read again: typing is faster than the screen is rebuilt
+                                                            val p = loadPlans(context).find { it.id == plan.id } ?: plan
+                                                            val others = p.items.filter { it.id != new.id }
+                                                            val empty = !new.exam && new.title.isBlank() && new.pages.isBlank() &&
+                                                                new.solved.isBlank() && new.daily.isEmpty()
+                                                            // An existing session keeps its place in the list
+                                                            update(p.copy(items = when {
+                                                                empty -> others
+                                                                others.size == p.items.size -> others + new
+                                                                else -> p.items.map { if (it.id == new.id) new else it }
+                                                            }))
+                                                        },
+                                                        remove = if (item != null) ({ removing = id }) else null,
+                                                        close = { openRow = null })
+                                                } else Row(Modifier.height(IntrinsicSize.Min)) {
+                                                    Row(Modifier.weight(1f).background(if (yellow) ExamYellow else Color.Transparent)) {
+                                                        TableCell(Modifier.weight(1f).clickable { openRow = id to false }) {
+                                                            T(item?.pages?.ifBlank { null } ?: "…", size = 11, color = ink)
+                                                        }
+                                                        TableCell(Modifier.weight(1.2f).clickable { openRow = id to true }) {
+                                                            T(item?.title?.ifBlank { null } ?: "…", size = 11, color = ink)
+                                                        }
+                                                    }
+                                                    tickBox()
                                                 }
                                             }
                                         }
@@ -444,7 +477,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
             title = { T("افزودن طرح درس", size = 17) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    OutlinedTextField(subject, { subject = it }, label = { T("درس") }, singleLine = true)
+                    ChoiceField("درس", subject, SUBJECTS) { subject = it }
                     ChoiceField("پایه", grade, GRADES) { grade = it }
                     ChoiceField("رشته", field, FIELDS) { field = it }
                     Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -468,7 +501,10 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                     Button({ create(emptyList(), perWeek) }, Modifier.fillMaxWidth().height(48.dp),
                         enabled = subject.isNotBlank(),
                         colors = solidButtonColors()) {
-                        T("＋  پر کردن فرم")
+                        // On this right-to-left screen the first item of the row is on the right
+                        WriteIcon()
+                        Spacer(Modifier.width(6.dp))
+                        T("پر کردن فرم")
                     }
                     Spacer(Modifier.height(8.dp))
                     // The two Excel buttons are secondary: outline only
@@ -477,7 +513,9 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                     }, Modifier.fillMaxWidth().height(48.dp),
                         border = androidx.compose.foundation.BorderStroke(0.5.dp, SoftLine),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Ink)) {
-                        T("دریافت اکسل نمونه")
+                        TrayIcon(up = false)
+                        Spacer(Modifier.width(6.dp))
+                        T("دریافت نمونه فایل اکسل")
                     }
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton({
@@ -488,6 +526,8 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                     }, Modifier.fillMaxWidth().height(48.dp), enabled = subject.isNotBlank(),
                         border = androidx.compose.foundation.BorderStroke(0.5.dp, SoftLine),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Ink)) {
+                        TrayIcon(up = true)
+                        Spacer(Modifier.width(6.dp))
                         T("بارگذاری از فایل اکسل", color = if (subject.isNotBlank()) Ink else Color.Gray)
                     }
                     TextButton({ helping = true }) { T("راهنما", size = 13) }
@@ -499,7 +539,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
     sample?.let { sessions ->
         AlertDialog(
             onDismissRequest = { sample = null },
-            title = { T("دریافت اکسل نمونه", size = 17) },
+            title = { T("دریافت نمونه فایل اکسل", size = 17) },
             text = {
                 Column {
                     // The system window lists internal storage, the SD card and other places
@@ -514,7 +554,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                         val file = java.io.File(java.io.File(context.cacheDir, "share").apply { mkdirs() },
                             "lesson-plan-$sessions-sessions.xlsx")
                         context.assets.open("plan-$sessions.xlsx").use { input -> file.outputStream().use { input.copyTo(it) } }
-                        sendFile(context, file, xlsx, "دریافت اکسل نمونه")
+                        sendFile(context, file, xlsx, "دریافت نمونه فایل اکسل")
                     }
                 }
             },
@@ -529,7 +569,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                 listOf(
                     "ابتدا نام درس را بنویسید، سپس «بارگذاری از فایل اکسل» را بزنید و فایل را انتخاب کنید.",
                     "اگر با لپ‌تاپ/PC کار می‌کنید، ابتدا فایل اکسل را دریافت کنید و پس از پر کردن، دوباره بارگذاری کنید.",
-                    "برای بیش از دو جلسه در هفته «＋» را بزنید (حداکثر چهار جلسه). طرح درس و اکسل نمونه با همان تعداد ساخته می‌شوند. با انتخاب عدد ۲ به حالت قبل برمی‌گردید.",
+                    "برای بیش از دو جلسه در هفته «＋» را بزنید (حداکثر چهار جلسه). طرح درس و نمونه فایل اکسل با همان تعداد ساخته می‌شوند. با انتخاب عدد ۲ به حالت قبل برمی‌گردید.",
                     "فقط فایل xlsx و برگهٔ اول آن خوانده می‌شود.",
                     "ستون‌های «ماه»، «هفته» و «عناوین درس» لازم‌اند و «صفحات/فصل‌ها» اختیاری است.",
                     "فرم دو ستونه (هفتهٔ اول و دوم کنار هم) هم خوانده می‌شود.",
@@ -559,6 +599,13 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
     if (clearingKhordad && plan != null) ConfirmDialog("جلسه‌های خرداد طرح «${plan.name}» برای همهٔ کلاس‌ها حذف شود؟", { clearingKhordad = false }) {
         update(plan.copy(items = plan.items.filter { it.id / 100 != MONTHS.lastIndex.toLong() }, khordad = false))
         clearingKhordad = false
+    }
+    removing?.let { id ->
+        if (plan != null) ConfirmDialog("این جلسه حذف شود؟", { removing = null }) {
+            openRow = null
+            update(plan.copy(items = plan.items.filter { it.id != id }))
+            removing = null
+        }
     }
     // A form opened from the class calendar goes back there when it closes
     fun closeEditor() { editing = null; if (target != null) backToCalendar() }
@@ -596,5 +643,117 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
             },
             dismissButton = { CancelButton { closeEditor() } }
         )
+    }
+}
+
+// One session written right in the table. Every change is saved at once
+@Composable
+private fun InlineRow(item: PlanItem, titleFirst: Boolean, tick: @Composable () -> Unit,
+                      save: (PlanItem) -> Unit, remove: (() -> Unit)?, close: () -> Unit) {
+    // A session marked only as an exam is stored with the word for exam as its title
+    var title by remember { mutableStateOf(if (item.exam && item.title == "آزمون") "" else item.title) }
+    var pages by remember { mutableStateOf(item.pages) }
+    var solved by remember { mutableStateOf(item.solved) }
+    var exam by remember { mutableStateOf(item.exam) }
+    var more by remember { mutableStateOf(false) }
+    val first = remember { FocusRequester() }
+    val focus = LocalFocusManager.current
+    LaunchedEffect(Unit) { first.requestFocus() }
+    BackHandler(onBack = close)
+    fun store() = save(item.copy(title = title.trim().ifEmpty { if (exam) "آزمون" else "" },
+        pages = pages.trim(), solved = solved.trim(), exam = exam))
+
+    @Composable
+    fun Field(value: String, change: (String) -> Unit, modifier: Modifier, action: ImeAction, hint: String = "") {
+        BasicTextField(value, change,
+            modifier.padding(2.dp).border(1.5.dp, Accent, RoundedCornerShape(6.dp)).padding(6.dp),
+            textStyle = TextStyle(color = Ink, fontSize = 12.sp, textAlign = TextAlign.Center),
+            cursorBrush = SolidColor(Ink),
+            keyboardOptions = KeyboardOptions(imeAction = action),
+            keyboardActions = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Next) }, onDone = { close() }),
+            decorationBox = { inner ->
+                Box(contentAlignment = Alignment.Center) {
+                    if (value.isEmpty() && hint.isNotEmpty()) T(hint, size = 11, color = Color.Gray)
+                    inner()
+                }
+            })
+    }
+
+    Column(Modifier.fillMaxWidth().background(ButtonFill).border(0.5.dp, SoftLine)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Field(pages, { pages = it; store() },
+                Modifier.weight(1f).then(if (titleFirst) Modifier else Modifier.focusRequester(first)), ImeAction.Next)
+            Field(title, { title = it; store() },
+                Modifier.weight(1.2f).then(if (titleFirst) Modifier.focusRequester(first) else Modifier), ImeAction.Done)
+            tick()
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.clickable { exam = !exam; store() }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                TickBox(exam)
+                Spacer(Modifier.width(6.dp))
+                T("آزمون", size = 12)
+            }
+            TextButton({ more = !more }) { T(if (more) "تمرین‌ها ▲" else "تمرین‌ها ▼", size = 12, color = Ink) }
+            Spacer(Modifier.weight(1f))
+            if (remove != null) TrashButton(onClick = remove)
+        }
+        if (more) Field(solved, { solved = it; store() }, Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            ImeAction.Done, "مثال‌ها، فعالیت‌ها و تمرین‌ها")
+    }
+}
+
+// A sheet with a pencil over its corner, in the color of the button text
+@Composable
+private fun WriteIcon() {
+    val color = androidx.compose.material3.LocalContentColor.current
+    androidx.compose.foundation.Canvas(Modifier.size(20.dp)) {
+        val u = size.width / 24f
+        val line = androidx.compose.ui.graphics.drawscope.Stroke(1.8.dp.toPx(),
+            cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+        val sheet = androidx.compose.ui.graphics.Path().apply {
+            moveTo(11f * u, 4f * u)
+            lineTo(6f * u, 4f * u)
+            quadraticBezierTo(3f * u, 4f * u, 3f * u, 7f * u)
+            lineTo(3f * u, 18f * u)
+            quadraticBezierTo(3f * u, 21f * u, 6f * u, 21f * u)
+            lineTo(17f * u, 21f * u)
+            quadraticBezierTo(20f * u, 21f * u, 20f * u, 18f * u)
+            lineTo(20f * u, 13f * u)
+        }
+        val pencil = androidx.compose.ui.graphics.Path().apply {
+            moveTo(17.5f * u, 3f * u)
+            quadraticBezierTo(19f * u, 1.5f * u, 20.5f * u, 3f * u)
+            quadraticBezierTo(22.5f * u, 4.5f * u, 21f * u, 6.5f * u)
+            lineTo(12.5f * u, 15f * u)
+            lineTo(8.5f * u, 16f * u)
+            lineTo(9.5f * u, 12f * u)
+            close()
+        }
+        drawPath(sheet, color, style = line)
+        drawPath(pencil, color, style = line)
+    }
+}
+
+// A flat line with an arrow above it going up (load a file) or down (get a file), in the color of the button text
+@Composable
+private fun TrayIcon(up: Boolean) {
+    val color = androidx.compose.material3.LocalContentColor.current
+    androidx.compose.foundation.Canvas(Modifier.size(20.dp)) {
+        val u = size.width / 24f
+        val line = androidx.compose.ui.graphics.drawscope.Stroke(1.8.dp.toPx(),
+            cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+        val shape = androidx.compose.ui.graphics.Path().apply {
+            moveTo(12f * u, 15f * u)
+            lineTo(12f * u, 3f * u)
+            // The head of the arrow is at the top or at the bottom of the shaft
+            val tip = if (up) 3f else 15f
+            val wings = if (up) 8f else 10f
+            moveTo(7f * u, wings * u)
+            lineTo(12f * u, tip * u)
+            lineTo(17f * u, wings * u)
+            moveTo(4f * u, 21f * u)
+            lineTo(20f * u, 21f * u)
+        }
+        drawPath(shape, color, style = line)
     }
 }
