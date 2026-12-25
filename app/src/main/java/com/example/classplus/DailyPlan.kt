@@ -36,7 +36,7 @@ private val DailyFields = listOf(
     "homework" to "تکلیف"
 )
 
-private fun whenText(item: PlanItem): String {
+internal fun whenText(item: PlanItem): String {
     val month = (item.id / 100).toInt()
     val week = (item.id / 10 % 10).toInt()
     val session = (item.id % 10).toInt()
@@ -45,9 +45,11 @@ private fun whenText(item: PlanItem): String {
 
 // One entry for each lesson of the yearly plan; exam sessions have no daily plan
 @Composable
-internal fun DailyPlans(plan: Plan, save: (PlanItem) -> Unit) {
+internal fun DailyPlans(plan: Plan, start: Long?, started: () -> Unit, closed: () -> Unit,
+                        save: (PlanItem) -> Unit) {
     val context = LocalContext.current
-    var openId by remember(plan.id) { mutableStateOf<Long?>(null) }
+    var openId by remember(plan.id) { mutableStateOf(start) }
+    LaunchedEffect(Unit) { started() }
     val lessons = plan.items.filter { !it.exam }.sortedBy { it.id }
 
     if (lessons.isEmpty()) Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
@@ -87,8 +89,8 @@ internal fun DailyPlans(plan: Plan, save: (PlanItem) -> Unit) {
                 }
             }
         },
-        confirmButton = { SaveButton { save(cleaned()); openId = null } },
-        dismissButton = { CancelButton { openId = null } }
+        confirmButton = { SaveButton { save(cleaned()); openId = null; closed() } },
+        dismissButton = { CancelButton { openId = null; closed() } }
     )
 }
 

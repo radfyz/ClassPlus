@@ -343,8 +343,8 @@ fun App(resumes: Int) {
                 Box(Modifier.weight(1f)) {
                     when (page) {
                         "schedule" -> Schedule(drafts, history) { page = "" }
-                        "plan" -> LessonPlan(drafts, history) { page = "" }
-                        "calendar" -> ClassCalendar(drafts, history) { page = "" }
+                        "plan" -> LessonPlan(drafts, history, { switchTo("calendar") }) { page = "" }
+                        "calendar" -> ClassCalendar(drafts, history, { switchTo("plan") }, { switchTo("attendance") }) { page = "" }
                         "bank" -> QuestionBank { page = "" }
                     "roster" -> Roster(drafts, history) { leaveRoster() }
                         "grades" -> Gradebook(drafts, history, { rosterBack = "grades"; page = "roster" },

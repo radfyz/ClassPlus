@@ -26,6 +26,8 @@ private val PersianNames = listOf("فروردین", "اردیبهشت", "خرد�
 private val GregorianNames = listOf("ژانویه", "فوریه", "مارس", "آوریل", "مه", "ژوئن",
     "ژوئیه", "اوت", "سپتامبر", "اکتبر", "نوامبر", "دسامبر")
 private val PlannedExam = Color(0xFFFFEB3B)
+// Soft green for class days: see-through, so it suits both themes
+private val ClassDay = Color(0x5966BB6A)
 
 @Composable
 internal fun CalendarIcon(color: Color = Ink) = Canvas(Modifier.size(22.dp)) {
@@ -39,7 +41,7 @@ internal fun CalendarIcon(color: Color = Ink) = Canvas(Modifier.size(22.dp)) {
 
 // The lesson the yearly plan puts on a date: month and week of the Persian date, and the
 // session is the place of the day among the class's timetable days of that week
-private fun plannedItem(plan: Plan, date: String, weekdays: Set<Int>): PlanItem? {
+internal fun plannedSlot(date: String, weekdays: Set<Int>): Long? {
     val time = parseDate(date) ?: return null
     val c = Calendar.getInstance(ULocale("fa_IR@calendar=persian")).apply { this.time = time }
     val month = (c.get(Calendar.MONTH) + 6) % 12 // Mehr is 0
@@ -51,19 +53,28 @@ private fun plannedItem(plan: Plan, date: String, weekdays: Set<Int>): PlanItem?
         c.set(Calendar.DAY_OF_MONTH, earlier)
         if (c.get(Calendar.DAY_OF_WEEK) % 7 in weekdays) session++
     }
-    if (session >= plan.perWeek) return null
-    return plan.items.find { it.id == slot(month, week, session) }
+    return slot(month, week, session)
 }
 
+private fun plannedItem(plan: Plan, date: String, weekdays: Set<Int>): PlanItem? {
+    val id = plannedSlot(date, weekdays) ?: return null
+    // Sessions beyond the plan's number per week have no row
+    if ((id % 10).toInt() > plan.perWeek) return null
+    return plan.items.find { it.id == id }
+}
+
+// The date to show again on coming back from the lesson plan
+internal var calendarDate: String? = null
+
 @Composable
-fun ClassCalendar(drafts: MutableMap<String, ClassList>, history: History, close: () -> Unit) {
+fun ClassCalendar(drafts: MutableMap<String, ClassList>, history: History, openPlan: () -> Unit, openAttendance: () -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     val selection = remember { Selection(context, drafts, history) }
     val school = selection.school
     val className = selection.className
     val ready = school.isNotEmpty() && className.isNotEmpty()
     var changes by remember { mutableStateOf(0) }
-    var picked by remember { mutableStateOf(todayDate()) }
+    var picked by remember { mutableStateOf(calendarDate.also { calendarDate = null } ?: todayDate()) }
     var moving by remember { mutableStateOf(false) }
 
     fun parts(date: String) = shownCalendar().apply { time = parseDate(date) ?: java.util.Date() }
@@ -105,6 +116,35 @@ fun ClassCalendar(drafts: MutableMap<String, ClassList>, history: History, close
         return
     }
 
+    // Days that have at least one absent student get a dot
+    val absentDays = remember(school, className, history.version) {
+        if (!ready) emptySet<String>() else {
+            val all = loadAttendance(context, "attendance:$school\u001F$className")
+            all.keys().asSequence().filter { d ->
+                val day = all.getJSONObject(d)
+                day.keys().asSequence().any { day.optString(it) == "a" }
+            }.toSet()
+        }
+    }
+    // Lessons the yearly plan puts before today, against the ticked ones
+    val behind = remember(school, className, changes, history.version) {
+        val p = plan ?: return@remember null
+        val day = java.util.Calendar.getInstance()
+        var last: Long? = null
+        // Looks back over holidays and the summer for the latest class day
+        for (i in 1..120) {
+            day.add(java.util.Calendar.DAY_OF_YEAR, -1)
+            val date = storedDate(day.time)
+            if (yearOfDate(date) != yearOfDate(todayDate())) break
+            last = plannedSlot(date, classDays(date))
+            if (last != null) break
+        }
+        val until = last ?: return@remember null
+        val lessons = p.items.filter { !it.exam && it.title.isNotBlank() }
+        val done = planDone(context, school, className)
+        lessons.count { it.id <= until } - lessons.count { it.id in done }
+    }
+
     Column(Modifier.fillMaxSize()) {
         PageHeader("تقویم درسی", selection, history)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
@@ -124,7 +164,12 @@ fun ClassCalendar(drafts: MutableMap<String, ClassList>, history: History, close
                         Box(Modifier.weight(1f), Alignment.Center) { T(it, size = 12, color = Accent) }
                     }
                 }
-                // Filled: a class day. Yellow: an exam. Yellow frame: an exam of the yearly plan
+                if (behind != null) T(
+                    if (behind > 0) "${faNumber(behind)} جلسه عقب‌تر از طرح درس"
+                    else if (behind < 0) "${faNumber(-behind)} جلسه جلوتر از طرح درس"
+                    else "مطابق طرح درس",
+                    Modifier.padding(vertical = 4.dp), size = 13, color = Accent)
+                // A dot: someone was absent. Filled: a class day. Yellow: an exam. Yellow frame: an exam of the yearly plan
                 for (week in 0 until 6) Row(Modifier.height(40.dp)) {
                     for (column in 0 until 7) {
                         val day = week * 7 + column - blanks + 1
@@ -136,11 +181,14 @@ fun ClassCalendar(drafts: MutableMap<String, ClassList>, history: History, close
                                 val isClass = column in classDays(date)
                                 val shape = RoundedCornerShape(8.dp)
                                 Box(Modifier.fillMaxSize()
-                                    .background(if (exam) PlannedExam else if (isClass) ButtonFill else Color.Transparent, shape)
+                                    .background(if (exam) PlannedExam else if (isClass) ClassDay else Color.Transparent, shape)
                                     .border(2.dp, if (date == picked) Ink else if (suggested) PlannedExam else Color.Transparent, shape)
                                     .clickable { picked = date }, Alignment.Center) {
                                     T(faNumber(day), size = 13,
                                         color = if (exam) Color.Black else if (date == todayDate()) Accent else Ink)
+                                    if (date in absentDays) Box(Modifier.align(Alignment.BottomCenter)
+                                        .padding(bottom = 3.dp).size(5.dp)
+                                        .background(Color(0xFFE53935), RoundedCornerShape(3.dp)))
                                 }
                             }
                         }
@@ -155,6 +203,50 @@ fun ClassCalendar(drafts: MutableMap<String, ClassList>, history: History, close
                     T((if (item.exam) "آزمون طبق طرح درس: " else "درس طبق طرح درس: ") + item.title, size = 13)
                     if (item.pages.isNotBlank()) T(item.pages, size = 12, color = Accent)
                 } else T("طرح درس برای این روز موردی ندارد.", size = 12, color = Accent)
+
+                DaySummary(school, className, picked, plan, history.version to changes)
+
+                val session = plannedSlot(picked, classDays(picked))
+                if (picked <= todayDate() && session != null)
+                    Pill("ثبت حضور و غیاب و درس این جلسه", Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                        attendanceDate = picked
+                        openAttendance()
+                    }
+
+                // Only for days the class has in the weekly timetable
+                if (session != null && plan != null && (session % 10).toInt() > plan.perWeek)
+                    T("این جلسه در طرح درس سالانه ردیفی ندارد.", size = 12, color = Accent)
+                else if (session != null) Box(Modifier.fillMaxWidth().padding(top = 8.dp), Alignment.Center) {
+                    var menu by remember(picked) { mutableStateOf(false) }
+                    val back = if (Look.light) Color.White else Color.Black
+                    fun go(daily: Boolean) {
+                        menu = false
+                        if (plan != null) {
+                            // A daily plan belongs to a lesson already written in the yearly plan
+                            val written = item != null && !item.exam && item.title.isNotBlank()
+                            if (daily && !written) android.widget.Toast.makeText(context,
+                                "طرح روزانه برای درسی است که در طرح سالانه ثبت شده (غیر از آزمون).",
+                                android.widget.Toast.LENGTH_LONG).show()
+                            planTarget = session to (daily && written)
+                            calendarDate = picked
+                        }
+                        openPlan()
+                    }
+                    // White only while there is still something to add
+                    val yearly = item != null && item.title.isNotBlank()
+                    val daily = yearly && item?.daily?.isNotEmpty() == true
+                    if (yearly) Pill("ویرایش طرح درس این جلسه") { menu = true }
+                    else Button({ menu = true }, Modifier.height(48.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = back)) {
+                        T("＋  افزودن طرح درس برای این جلسه", color = back)
+                    }
+                    DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem(text = { T((if (yearly) "✓  " else "＋  ") + "طرح درس سالانه") }, onClick = { go(false) })
+                        // An exam session has no daily plan
+                        if (item?.exam != true) DropdownMenuItem(
+                            text = { T((if (daily) "✓  " else "＋  ") + "طرح درس روزانه") }, onClick = { go(true) })
+                    }
+                }
 
                 Spacer(Modifier.height(8.dp))
                 val titles = graded[picked]
@@ -180,10 +272,18 @@ fun ClassCalendar(drafts: MutableMap<String, ClassList>, history: History, close
                     }
                     OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { T("عنوان آزمون") }, singleLine = true)
                     Spacer(Modifier.height(8.dp))
-                    Pill(if (picked in marked) "ثبت تغییر عنوان" else "ثبت آزمون در این روز", Modifier.fillMaxWidth()) {
+                    fun register() {
                         setExamDay(context, school, className, picked, true)
                         setExamTitle(context, school, className, picked, title)
                         changes++
+                    }
+                    if (picked in marked) Pill("ثبت تغییر عنوان", Modifier.fillMaxWidth()) { register() }
+                    else {
+                        val back = if (Look.light) Color.White else Color.Black
+                        Button({ register() }, Modifier.align(Alignment.CenterHorizontally).height(48.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = back)) {
+                            T("＋  ثبت آزمون در این روز", color = back)
+                        }
                     }
                     if (picked in marked) Row(Modifier.fillMaxWidth().padding(top = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -78,6 +78,9 @@ private fun ExamTick(label: String, checked: Boolean, enabled: Boolean = true, o
     }
 
 @OptIn(ExperimentalLayoutApi::class)
+// The date the class calendar asks the attendance page to open
+internal var attendanceDate: String? = null
+
 @Composable
 fun Attendance(drafts: MutableMap<String, ClassList>, history: History, openRoster: () -> Unit, close: () -> Unit) {
     val context = LocalContext.current
@@ -91,7 +94,11 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, openRost
     LaunchedEffect(school, className) { addRecent(context, Recent("attendance", school, className)) }
     val storeKey = "attendance:$school\u001F$className"
     // A session of another class that was tapped in the list: its class key and day
-    var jump by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var jump by remember {
+        val back = attendanceDate?.let { daysBackOf(it) }
+        attendanceDate = null
+        mutableStateOf(back?.let { "attendance:${selection.school}\u001F${selection.className}" to it })
+    }
     // Each class starts from its latest session, unless a session was tapped
     var picked by remember(storeKey) { mutableStateOf(jump?.takeIf { it.first == storeKey }?.second ?: 0) }
     LaunchedEffect(storeKey) { jump = null }

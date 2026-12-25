@@ -45,6 +45,8 @@ data class Plan(val id: Long, val name: String, val items: List<PlanItem>, val p
 
 internal val MONTHS = listOf("مهر", "آبان", "آذر", "دی", "بهمن", "اسفند", "فروردین", "اردیبهشت", "خرداد")
 internal const val MAX_SESSIONS = 4
+// The session the class calendar asks the lesson plan page to open: its slot, and whether daily
+internal var planTarget: Pair<Long, Boolean>? = null
 private val GRADES = listOf("دهم", "یازدهم", "دوازدهم")
 private val FIELDS = listOf("ریاضی و فیزیک", "علوم تجربی", "علوم انسانی")
 internal val WEEKS = listOf("اول", "دوم", "سوم", "چهارم")
@@ -192,7 +194,7 @@ private fun TableCell(modifier: Modifier, content: @Composable () -> Unit) =
     Box(modifier.border(0.5.dp, SoftLine).heightIn(min = 40.dp).padding(3.dp), Alignment.Center) { ProvideTextStyle(TextStyle(textAlign = TextAlign.Center)) { content() } }
 
 @Composable
-fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: () -> Unit) {
+fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCalendar: () -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     val selection = remember { Selection(context, drafts, history) }
     val school = selection.school
@@ -207,7 +209,13 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
         if (ready) planDone(context, school, className) else emptySet()
     }
     var choosing by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<PlanItem?>(null) }
+    val target = remember { planTarget.also { planTarget = null } }
+    var editing by remember {
+        mutableStateOf<PlanItem?>(target?.takeUnless { it.second }?.let { t ->
+            plan?.items?.find { it.id == t.first } ?: PlanItem(t.first, "", "", "")
+        })
+    }
+    var dailyOpen by remember { mutableStateOf(target?.takeIf { it.second }?.first) }
     var deleting by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<String?>(null) }
     var helping by remember { mutableStateOf(false) }
@@ -238,7 +246,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
         }
     }
 
-    var daily by remember { mutableStateOf(false) }
+    var daily by remember { mutableStateOf(target?.second == true) }
 
     Column(Modifier.fillMaxSize()) {
         PageHeader("طرح درس", selection, history)
@@ -286,7 +294,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
             if (plan == null) Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
                 T(if (ready) "برای این کلاس هنوز طرح درسی انتخاب نشده است." else "ابتدا مدرسه و کلاس را انتخاب کنید.", color = Accent)
             } else if (daily) {
-                DailyPlans(plan) { new -> update(plan.copy(items = plan.items.map { if (it.id == new.id) new else it })) }
+                DailyPlans(plan, dailyOpen, { dailyOpen = null }, { if (target != null) backToCalendar() }) { new -> update(plan.copy(items = plan.items.map { if (it.id == new.id) new else it })) }
             } else {
                 // Opens at the current month
                 val month = remember {
@@ -295,7 +303,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
                 }
                 val bySlot = plan.items.associateBy { it.id }
                 LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp),
-                        state = rememberLazyListState(month)) {
+                        state = rememberLazyListState(target?.let { (it.first / 100).toInt() } ?: month)) {
                     items(MONTHS.size) { m ->
                         Column(Modifier.padding(bottom = 12.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, Line, RoundedCornerShape(12.dp))) {
                             T(MONTHS[m], Modifier.fillMaxWidth().background(ButtonFill).padding(6.dp).wrapContentWidth(), 17)
@@ -460,6 +468,8 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
         update(plan.copy(items = plan.items.filter { it.id / 100 != MONTHS.lastIndex.toLong() }, khordad = false))
         clearingKhordad = false
     }
+    // A form opened from the class calendar goes back there when it closes
+    fun closeEditor() { editing = null; if (target != null) backToCalendar() }
     if (plan != null) editing?.let { item ->
         var title by remember(item.id) { mutableStateOf(item.title) }
         var pages by remember(item.id) { mutableStateOf(item.pages) }
@@ -467,10 +477,11 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
         var exam by remember(item.id) { mutableStateOf(item.exam) }
         val exists = plan.items.any { it.id == item.id }
         AlertDialog(
-            onDismissRequest = { editing = null },
+            onDismissRequest = { closeEditor() },
             title = { T("جلسهٔ طرح درس", size = 17) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
+                    T(whenText(item), size = 12, color = Accent)
                     OutlinedTextField(title, { title = it }, label = { T("عنوان درس") })
                     Row(Modifier.clickable { exam = !exam }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         TickBox(exam)
@@ -479,7 +490,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
                     }
                     OutlinedTextField(pages, { pages = it }, label = { T("صفحات/فصل‌ها") })
                     OutlinedTextField(solved, { solved = it }, label = { T("مثال‌ها، فعالیت‌ها و تمرین‌ها") })
-                    if (exists) TextButton({ update(plan.copy(items = plan.items.filter { it.id != item.id })); editing = null }) {
+                    if (exists) TextButton({ update(plan.copy(items = plan.items.filter { it.id != item.id })); closeEditor() }) {
                         T("حذف این جلسه", size = 13)
                     }
                 }
@@ -488,10 +499,10 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
                 SaveButton(title.isNotBlank() || exam) {
                     val new = PlanItem(item.id, title.trim().ifEmpty { "آزمون" }, pages.trim(), solved.trim(), exam, item.daily)
                     update(plan.copy(items = if (exists) plan.items.map { if (it.id == item.id) new else it } else plan.items + new))
-                    editing = null
+                    closeEditor()
                 }
             },
-            dismissButton = { CancelButton { editing = null } }
+            dismissButton = { CancelButton { closeEditor() } }
         )
     }
 }
