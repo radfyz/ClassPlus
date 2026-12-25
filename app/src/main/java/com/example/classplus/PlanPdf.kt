@@ -10,8 +10,23 @@ import android.text.TextPaint
 import androidx.core.content.res.ResourcesCompat
 import java.io.File
 
+// Whether a box has so much text that the PDF has to print it very small. Same row and column sizes as below
+internal fun tinyInPdf(context: Context, plan: Plan, pages: String, title: String): Boolean {
+    val examsOnly = !plan.khordad && plan.items.none { it.id / 100 == MONTHS.lastIndex.toLong() }
+    val row = (822f - 66f - 22f - if (examsOnly) 30f else 0f) /
+        ((MONTHS.size - if (examsOnly) 1 else 0) * 2 * plan.perWeek)
+    val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = ResourcesCompat.getFont(context, R.font.vazirmatn_text)
+        textSize = 5.5f
+    }
+    return listOf(pages to 100, title to 110).any { (value, width) ->
+        value.length > 20 && StaticLayout.Builder.obtain(value, 0, value.length, paint, width - 4)
+            .setIncludePad(false).build().height > row - 1
+    }
+}
+
 // The yearly plan as the school's form: one A4 page, weeks 1 and 2 (then 3 and 4) side by side
-internal fun sharePlanPdf(context: Context, plan: Plan) {
+internal fun makePlanPdf(context: Context, plan: Plan): File {
     val document = PdfDocument()
     val page = document.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
     val canvas = page.canvas
@@ -102,5 +117,5 @@ internal fun sharePlanPdf(context: Context, plan: Plan) {
     val file = File(File(context.cacheDir, "share").apply { mkdirs() }, "lesson-plan.pdf")
     file.outputStream().use { document.writeTo(it) }
     document.close()
-    sendFile(context, file, "application/pdf", "اشتراک‌گذاری طرح درس")
+    return file
 }

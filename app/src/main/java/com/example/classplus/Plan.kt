@@ -281,6 +281,24 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                 android.widget.Toast.LENGTH_LONG).show()
         }
     }
+    // Size of the text in the yearly table: 0 small, 1 normal, 2 large
+    var textSize by remember { mutableStateOf(store(context).getString("planTextSize", null)?.toIntOrNull() ?: 1) }
+    var sizing by remember { mutableStateOf(false) }
+    val cellSize = listOf(9, 11, 14)[textSize.coerceIn(0, 2)]
+    // Asks whether the PDF of the plan is saved or shared, like the sample form
+    var pdf by remember { mutableStateOf<Plan?>(null) }
+    // Only the id is kept while the system window for saving is open, also if the screen is rebuilt
+    var pdfId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0L) }
+    val savePdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri: Uri? ->
+        if (uri != null) {
+            val saved = runCatching {
+                val file = makePlanPdf(context, loadPlans(context).first { it.id == pdfId })
+                context.contentResolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
+            }.isSuccess
+            android.widget.Toast.makeText(context, if (saved) "فایل ذخیره شد." else "فایل ذخیره نشد.",
+                android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
     // The name and sessions per week chosen in the dialog, kept while the file picker is open
     var importing by remember { mutableStateOf("" to 2) }
     val scope = rememberCoroutineScope()
@@ -446,14 +464,18 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                                                         },
                                                         remove = if (item != null) ({ removing = id }) else null,
                                                         next = { next(id) },
+                                                        size = cellSize + 1,
+                                                        tooLong = { pages, title -> tinyInPdf(context, plan, pages, title) },
+                                                        // Dey is for the first term exams, so its first box offers to jump to Bahman
+                                                        skip = if (id == slot(3, 0, 0)) ({ next(slot(3, WEEKS.lastIndex, plan.perWeek - 1)) }) else null,
                                                         close = { openRow = null })
                                                 } else Row(Modifier.height(IntrinsicSize.Min)) {
                                                     Row(Modifier.weight(1f).background(if (yellow) ExamYellow else Color.Transparent)) {
                                                         TableCell(Modifier.weight(1f).clickable { openRow = id to false }) {
-                                                            T(item?.pages?.ifBlank { null } ?: "…", size = 11, color = ink)
+                                                            T(item?.pages?.ifBlank { null } ?: "…", size = cellSize, color = ink)
                                                         }
                                                         TableCell(Modifier.weight(1.2f).clickable { openRow = id to true }) {
-                                                            T(item?.title?.ifBlank { null } ?: "…", size = 11, color = ink)
+                                                            T(item?.title?.ifBlank { null } ?: "…", size = cellSize, color = ink)
                                                         }
                                                     }
                                                     if (!typing) tickBox()
@@ -474,8 +496,9 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                 }
             }
         }
-        if (!typing) Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill(if (daily) "PDF سالانه" else "خروجی PDF", Modifier.weight(1f), enabled = plan != null) { plan?.let { sharePlanPdf(context, it) } }
+        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill(if (daily) "PDF سالانه" else "خروجی PDF", Modifier.weight(1f), enabled = plan != null) { pdf = plan }
+            if (!daily) Pill("اندازهٔ متن", Modifier.weight(1f), enabled = plan != null, padding = PaddingValues(horizontal = 4.dp)) { sizing = true }
             Pill("بستن", Modifier.weight(1f), onClick = close)
         }
     }
@@ -582,6 +605,47 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
             confirmButton = { CancelButton { sample = null } }
         )
     }
+    if (sizing) AlertDialog(
+        onDismissRequest = { sizing = false },
+        title = { T("اندازهٔ متن", size = 17) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("کوچک", "معمولی", "بزرگ").forEachIndexed { i, label ->
+                    fun choose() {
+                        textSize = i
+                        store(context).edit().putString("planTextSize", i.toString()).apply()
+                        sizing = false
+                    }
+                    // The chosen one is solid and ticked
+                    if (i == textSize) Button({ choose() }, Modifier.fillMaxWidth().height(48.dp), colors = solidButtonColors()) {
+                        T("✓ $label", color = if (Look.light) Color.White else Color.Black)
+                    } else Pill(label, Modifier.fillMaxWidth()) { choose() }
+                }
+            }
+        },
+        confirmButton = { CancelButton { sizing = false } }
+    )
+    pdf?.let { chosen ->
+        AlertDialog(
+            onDismissRequest = { pdf = null },
+            title = { T("خروجی PDF", size = 17) },
+            text = {
+                Column {
+                    Pill("ذخیره در گوشی / کارت حافظه", Modifier.fillMaxWidth()) {
+                        pdf = null
+                        pdfId = chosen.id
+                        savePdf.launch("lesson-plan.pdf")
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Pill("اشتراک‌گذاری", Modifier.fillMaxWidth()) {
+                        pdf = null
+                        sendFile(context, makePlanPdf(context, chosen), "application/pdf", "اشتراک‌گذاری طرح درس")
+                    }
+                }
+            },
+            confirmButton = { CancelButton { pdf = null } }
+        )
+    }
     if (helping) AlertDialog(
         onDismissRequest = { helping = false },
         title = { T("راهنمای بارگذاری از فایل اکسل", size = 17) },
@@ -670,7 +734,8 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
 // One session written right in the table. Every change is saved at once
 @Composable
 private fun InlineRow(item: PlanItem, titleFirst: Boolean,
-                      save: (PlanItem) -> Unit, remove: (() -> Unit)?, next: () -> Unit, close: () -> Unit) {
+                      save: (PlanItem) -> Unit, remove: (() -> Unit)?, next: () -> Unit, skip: (() -> Unit)?, close: () -> Unit,
+                      size: Int, tooLong: (String, String) -> Boolean) {
     // A session marked only as an exam is stored with the word for exam as its title
     var title by remember { mutableStateOf(if (item.exam && item.title == "آزمون") "" else item.title) }
     var pages by remember { mutableStateOf(item.pages) }
@@ -692,7 +757,7 @@ private fun InlineRow(item: PlanItem, titleFirst: Boolean,
     fun Field(value: String, change: (String) -> Unit, modifier: Modifier, action: ImeAction, hint: String = "") {
         BasicTextField(value, change,
             modifier.padding(2.dp).border(1.5.dp, Accent, RoundedCornerShape(6.dp)).padding(6.dp),
-            textStyle = TextStyle(color = Ink, fontSize = 12.sp, textAlign = TextAlign.Center),
+            textStyle = TextStyle(color = Ink, fontSize = size.sp, textAlign = TextAlign.Center),
             cursorBrush = SolidColor(Ink),
             keyboardOptions = KeyboardOptions(imeAction = action),
             keyboardActions = KeyboardActions(onNext = { forward() }, onDone = { close() }),
@@ -711,21 +776,36 @@ private fun InlineRow(item: PlanItem, titleFirst: Boolean,
             Field(title, { title = it; store() },
                 Modifier.weight(1.2f).focusRequester(titleBox).onFocusChanged { if (it.isFocused) inPages = false }, ImeAction.Next)
         }
+        // Only a note; typing goes on
+        if (tooLong(pages, title)) T("متن طولانی است و در PDF ریز چاپ می‌شود.",
+            Modifier.fillMaxWidth().wrapContentWidth(), size = 11, color = Accent)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.clickable { exam = !exam; store() }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 TickBox(exam)
                 Spacer(Modifier.width(6.dp))
                 T("آزمون", size = 12)
             }
-            TextButton({ more = !more }) { T(if (more) "تمرین‌ها ▲" else "تمرین‌ها ▼", size = 12, color = Ink) }
+            // While the offered box is still empty, the jump button takes the place of the exercises button
+            val offer = skip != null && !more && !exam && title.isBlank() && pages.isBlank() &&
+                solved.isBlank() && item.daily.isEmpty()
+            if (!offer) TextButton({ more = !more }) { T(if (more) "تمرین‌ها ▲" else "تمرین‌ها ▼", size = 12, color = Ink) }
             Spacer(Modifier.weight(1f))
             if (remove != null) TrashButton(onClick = remove)
-            Button({ forward() }, Modifier.padding(horizontal = 6.dp), colors = solidButtonColors()) { T("بعدی", size = 12, color = if (Look.light) Color.White else Color.Black) }
+            if (offer && skip != null) Button(skip, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD13B3B), contentColor = Color.White)) {
+                T("از دی رد شو!", size = 12, color = Color.White)
+            }
+            NextButton { forward() }
         }
         if (more) Field(solved, { solved = it; store() }, Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             ImeAction.Done, "مثال‌ها، فعالیت‌ها و تمرین‌ها")
     }
 }
+
+@Composable
+private fun NextButton(onClick: () -> Unit) =
+    Button(onClick, Modifier.padding(horizontal = 6.dp), colors = solidButtonColors()) {
+        T("بعدی", size = 12, color = if (Look.light) Color.White else Color.Black)
+    }
 
 // A sheet with a pencil over its corner, in the color of the button text
 @Composable
