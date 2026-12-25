@@ -15,13 +15,16 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
@@ -149,7 +152,7 @@ private fun PartSketch(part: Int, modifier: Modifier = Modifier) {
     }
 }
 
-// Says there is more below: the list fades out at its foot, with a moving chevron in the middle
+// Says there is more below: a moving chevron over the faded foot of the list
 @Composable
 private fun MoreBelow(modifier: Modifier = Modifier) {
     // Counted from the frame clock, so it also moves on a phone whose animations are turned off,
@@ -163,10 +166,7 @@ private fun MoreBelow(modifier: Modifier = Modifier) {
         }
     }
     val color = Accent
-    val back = AlertDialogDefaults.containerColor
-    // Drawn over the list; touches go through to it
-    Box(modifier.fillMaxWidth().height(52.dp).background(Brush.verticalGradient(listOf(back.copy(alpha = 0f), back))),
-            Alignment.BottomCenter) {
+    Box(modifier) {
         Canvas(Modifier.size(28.dp, 20.dp)) {
             // Drawn on a 28 x 20 grid
             val u = size.width / 28f
@@ -224,7 +224,25 @@ internal fun FontPicker(listModifier: Modifier = Modifier) {
 
         val scroll = rememberScrollState()
         Box {
-        Column(listModifier.verticalScroll(scroll)) {
+        // The rows themselves fade out, so no color has to match the window behind them
+        // A thin bar on the left that only shows where in the list we are; it is outside the fade
+        val bar = Accent
+        Column(listModifier.drawWithContent {
+            drawContent()
+            val most = scroll.maxValue
+            if (most in 1 until Int.MAX_VALUE) {
+                val width = 3.dp.toPx()
+                val thumb = (size.height * size.height / (size.height + most)).coerceAtLeast(24.dp.toPx())
+                val top = (size.height - thumb) * scroll.value / most
+                val round = CornerRadius(width / 2)
+                drawRoundRect(bar.copy(alpha = 0.2f), size = Size(width, size.height), cornerRadius = round)
+                drawRoundRect(bar.copy(alpha = 0.8f), Offset(0f, top), Size(width, thumb), round)
+            }
+        }.graphicsLayer(alpha = 0.99f).drawWithContent {
+            drawContent()
+            if (scroll.value < scroll.maxValue) drawRect(Brush.verticalGradient(listOf(Color.Black, Color.Transparent),
+                startY = size.height - 56.dp.toPx(), endY = size.height), blendMode = BlendMode.DstIn)
+        }.verticalScroll(scroll)) {
             if (part != 0) Row(Modifier.fillMaxWidth().clickable { choose("") }.padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                 RadioDot(chosen == "") { choose("") }
