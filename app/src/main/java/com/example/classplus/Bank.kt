@@ -32,6 +32,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -122,10 +124,10 @@ internal fun BankIcon(color: Color = Ink) {
 // A rounded button showing one choice, with its menu
 @Composable
 private fun <V> BankChoice(label: String, value: V?, options: List<V>, name: (V) -> String,
-                       none: String = "همه", change: (V?) -> Unit) {
+                       modifier: Modifier = Modifier, none: String = "همه", change: (V?) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    Box {
-        TextButton({ open = true }, Modifier.border(1.dp, Line, RoundedCornerShape(16.dp))) {
+    Box(modifier) {
+        TextButton({ open = true }, Modifier.fillMaxWidth().border(1.dp, Line, RoundedCornerShape(16.dp))) {
             T(if (value == null) "$label ▼" else "${name(value)} ▼", size = 13, color = if (value == null) Accent else Ink)
         }
         DropdownMenu(open, { open = false }) {
@@ -180,31 +182,51 @@ internal fun QuestionBank(close: () -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         T("بانک سوال", Modifier.padding(16.dp), 19)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { SearchBox(query, "جستجوی عنوان، درس یا فصل") { query = it } }
-            Box(Modifier.padding(end = 8.dp)) {
-                IconButton({ filtering = !filtering }) { SortIcon("فیلتر") }
-                // A dot shows that a filter is on, even while the row is closed
-                if (listOf(year, school, cls, subject, grade, chapter).any { it != null })
+        // The filter and the new-file button live inside the search box; the filters open inside it too
+        val filtered = listOf(year, school, cls, subject, grade, chapter).any { it != null }
+        SearchBox(query, "جستجوی عنوان، درس یا فصل", height = 48, trailing = {
+            Box {
+                IconButton({ filtering = !filtering },
+                        Modifier.background(if (filtering) Accent else Color.Transparent, CircleShape)) {
+                    SortIcon("فیلتر", if (filtering) PageBg else Accent)
+                }
+                // A dot shows that a filter is on, even while the filters are closed
+                if (filtered && !filtering)
                     Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(7.dp).background(Accent, CircleShape))
             }
-        }
-        if (filtering) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-                    Arrangement.spacedBy(8.dp)) {
-                BankChoice("سال تحصیلی", year, all.map { it.year }.filter { it > 0 }.distinct(), ::yearName) { year = it }
-                BankChoice("مدرسه", school, values { it.school }, { it }) { school = it; cls = null }
-                // Only the classes of the chosen school, when there is one
-                BankChoice("کلاس", cls, all.filter { school == null || it.school == school }.map { it.cls }
-                    .filter { it.isNotEmpty() }.distinct().sorted(), { it }) { cls = it }
-                BankChoice("درس", subject, values { it.subject }, { it }) { subject = it }
-                BankChoice("پایه", grade, values { it.grade }, { it }) { grade = it }
-                BankChoice("فصل", chapter, values { it.chapter }, { it }) { chapter = it }
+            IconButton({ adding = true }) {
+                val color = Accent
+                Canvas(Modifier.size(22.dp).semantics { contentDescription = "فایل جدید" }) {
+                    val w = 1.8.dp.toPx()
+                    drawLine(color, Offset(size.width * 0.5f, size.height * 0.15f),
+                        Offset(size.width * 0.5f, size.height * 0.85f), w, StrokeCap.Round)
+                    drawLine(color, Offset(size.width * 0.15f, size.height * 0.5f),
+                        Offset(size.width * 0.85f, size.height * 0.5f), w, StrokeCap.Round)
+                }
             }
-        }
+        }, below = {
+            if (filtering) Column(Modifier.fillMaxWidth().padding(8.dp), Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BankChoice("سال تحصیلی", year, all.map { it.year }.filter { it > 0 }.distinct(), ::yearName,
+                        Modifier.weight(1f)) { year = it }
+                    BankChoice("مدرسه", school, values { it.school }, { it }, Modifier.weight(1f)) { school = it; cls = null }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BankChoice("پایه", grade, values { it.grade }, { it }, Modifier.weight(1f)) { grade = it }
+                    // Only the classes of the chosen school, when there is one
+                    BankChoice("کلاس", cls, all.filter { school == null || it.school == school }.map { it.cls }
+                        .filter { it.isNotEmpty() }.distinct().sorted(), { it }, Modifier.weight(1f)) { cls = it }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BankChoice("درس", subject, values { it.subject }, { it }, Modifier.weight(1f)) { subject = it }
+                    BankChoice("فصل", chapter, values { it.chapter }, { it }, Modifier.weight(1f)) { chapter = it }
+                }
+            }
+        }) { query = it }
+        Spacer(Modifier.height(8.dp))
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (shown.isEmpty()) Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
-                T(if (all.isEmpty()) "هنوز فایلی در بانک نیست." else "فایلی با این مشخصات پیدا نشد.", color = Accent)
+                T(if (all.isEmpty()) "هنوز فایلی در بانک نیست. با ＋ اضافه کنید." else "فایلی با این مشخصات پیدا نشد.", color = Accent)
             } else LazyColumn {
                 items(shown) { e ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -229,10 +251,6 @@ internal fun QuestionBank(close: () -> Unit) {
                     HorizontalDivider(thickness = 0.5.dp, color = SoftLine)
                 }
             }
-        }
-        Row(Modifier.fillMaxWidth().padding(12.dp), Arrangement.spacedBy(10.dp)) {
-            Pill("بستن", Modifier.weight(1f), onClick = close)
-            Pill("فایل جدید", Modifier.weight(1f)) { adding = true }
         }
     }
     deleting?.let { e ->

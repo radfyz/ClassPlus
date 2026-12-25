@@ -237,7 +237,7 @@ fun ClassCalendar(drafts: MutableMap<String, ClassList>, history: History, openP
                     val daily = yearly && item?.daily?.isNotEmpty() == true
                     if (yearly) Pill("ویرایش طرح درس این جلسه") { menu = true }
                     else Button({ menu = true }, Modifier.height(48.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = back)) {
+                        colors = solidButtonColors()) {
                         T("＋  افزودن طرح درس برای این جلسه", color = back)
                     }
                     DropdownMenu(menu, { menu = false }) {
@@ -265,7 +265,7 @@ fun ClassCalendar(drafts: MutableMap<String, ClassList>, history: History, openP
                             setExamTitle(context, school, className, picked, title)
                             entering = picked
                         }, Modifier.align(Alignment.CenterHorizontally).height(48.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = back)) {
+                            colors = solidButtonColors()) {
                             T("＋  ورود به آزمون جدید", color = back)
                         }
                         Spacer(Modifier.height(8.dp))
@@ -281,7 +281,7 @@ fun ClassCalendar(drafts: MutableMap<String, ClassList>, history: History, openP
                     else {
                         val back = if (Look.light) Color.White else Color.Black
                         Button({ register() }, Modifier.align(Alignment.CenterHorizontally).height(48.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = back)) {
+                            colors = solidButtonColors()) {
                             T("＋  ثبت آزمون در این روز", color = back)
                         }
                     }

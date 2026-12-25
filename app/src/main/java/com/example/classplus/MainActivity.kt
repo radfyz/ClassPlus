@@ -87,6 +87,15 @@ private fun styled(s: String) = buildAnnotatedString {
     }
 }
 
+// The solid buttons (white in the dark theme). When disabled they turn a pale shade of the same
+// color instead of grey, so they stay apart from the grey buttons.
+@Composable
+internal fun solidButtonColors(): ButtonColors {
+    val back = if (Look.light) Color.White else Color.Black
+    return ButtonDefaults.buttonColors(containerColor = Ink, contentColor = back,
+        disabledContainerColor = Ink.copy(alpha = 0.8f), disabledContentColor = back.copy(alpha = 0.55f))
+}
+
 @Composable
 internal fun Pill(text: String, modifier: Modifier = Modifier, enabled: Boolean = true,
                   padding: PaddingValues = ButtonDefaults.ContentPadding, onClick: () -> Unit) =
@@ -970,7 +979,7 @@ fun Roster(drafts: MutableMap<String, ClassList>, history: History, close: () ->
 
 // Expandable box for choosing or adding a name (high school, class)
 // The one picker list that is open, so opening a list closes any other
-private object OpenPicker {
+internal object OpenPicker {
     var current by mutableStateOf<Any?>(null)
 }
 

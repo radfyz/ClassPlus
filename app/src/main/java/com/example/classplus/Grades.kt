@@ -387,8 +387,7 @@ private fun PasswordBox(modifier: Modifier, right: () -> Unit) {
 
 // Three centred lines, each shorter than the one above
 @Composable
-internal fun SortIcon(description: String = "مرتب‌سازی") {
-    val color = Accent
+internal fun SortIcon(description: String = "مرتب‌سازی", color: Color = Accent) {
     Canvas(Modifier.size(22.dp).semantics { contentDescription = description }) {
         listOf(0.25f to 0.9f, 0.5f to 0.6f, 0.75f to 0.3f).forEach { (y, length) ->
             drawLine(color, Offset(size.width * (1 - length) / 2, size.height * y),
@@ -648,11 +647,13 @@ private fun RoundButton(arrow: String, enabled: Boolean, onClick: () -> Unit) =
 // Rounded, thin-bordered search field with a magnifier at its start
 @Composable
 internal fun SearchBox(query: String, hint: String = "جستجوی نمره، نام یا نام خانوادگی",
-                       change: (String) -> Unit) {
+                       trailing: @Composable () -> Unit = {}, below: @Composable () -> Unit = {},
+                       height: Int = 42, change: (String) -> Unit) {
     val shape = RoundedCornerShape(14.dp)
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(42.dp)
-            .background(HeaderFill, shape).border(1.dp, Line, shape)
-            .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+            .background(HeaderFill, shape).border(1.dp, Line, shape)) {
+    Row(Modifier.fillMaxWidth().height(height.dp).padding(start = 16.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
         Canvas(Modifier.size(20.dp)) {
             val w = 2.dp.toPx()
             drawCircle(Accent, size.width * 0.36f, Offset(size.width * 0.42f, size.height * 0.42f), style = Stroke(w))
@@ -671,6 +672,9 @@ internal fun SearchBox(query: String, hint: String = "جستجوی نمره، ن
             }
         )
         if (query.isNotEmpty()) CancelButton { change("") }
+        trailing()
+    }
+    below()
     }
 }
 

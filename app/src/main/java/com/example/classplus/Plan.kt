@@ -1,5 +1,14 @@
 package com.example.classplus
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
@@ -118,8 +127,8 @@ fun tickPlan(c: Context, school: String, className: String,
     setPlanDone(c, school, className, done)
 }
 
-// A text box with a menu of ready choices; any other text can still be typed.
-// Each choice has a pencil, and the edited list is remembered.
+// A box of ready choices that opens in place, shaped like the school and class boxes of the class calendar.
+// Each choice has a pencil and a bin, and the edited list is remembered.
 @Composable
 private fun ChoiceField(label: String, value: String, defaults: List<String>, change: (String) -> Unit) {
     val context = LocalContext.current
@@ -127,30 +136,48 @@ private fun ChoiceField(label: String, value: String, defaults: List<String>, ch
         val saved = store(context).getString("planChoices:$label", null)?.let { JSONArray(it) }
         mutableStateOf(if (saved == null) defaults else List(saved.length()) { saved.getString(it) })
     }
-    var open by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(-1) }
     var removing by remember { mutableStateOf(-1) }
     var text by remember { mutableStateOf("") }
-    Box {
-        OutlinedTextField(value, change, label = { T(label) }, singleLine = true,
-            trailingIcon = { IconButton({ open = true }) { T("▼", size = 12, color = Accent) } })
-        DropdownMenu(open, { open = false }) {
+    val me = remember { Any() }
+    val open = OpenPicker.current === me
+    fun collapse() { OpenPicker.current = null }
+    val shape = RoundedCornerShape(16.dp)
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(shape).border(0.5.dp, SoftLine, shape)) {
+        val focus = LocalFocusManager.current
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // Typed text is the value itself; the arrow alone opens the list
+            BasicTextField(
+                value, change,
+                Modifier.weight(1f).padding(14.dp).onFocusChanged { if (it.isFocused) collapse() },
+                singleLine = true,
+                textStyle = TextStyle(color = Ink, fontFamily = Vazir, fontSize = 15.sp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+                cursorBrush = SolidColor(Accent),
+                decorationBox = { field ->
+                    Box {
+                        if (value.isEmpty()) T(label, color = Color.Gray)
+                        field()
+                    }
+                }
+            )
+            T(if (open) "▲" else "▼",
+                Modifier.clickable { focus.clearFocus(); if (open) collapse() else OpenPicker.current = me }.padding(14.dp),
+                11, Accent)
+        }
+        if (open) {
+            HorizontalDivider(thickness = 0.5.dp, color = SoftLine)
+            // The window itself scrolls, so this list needs no scrolling of its own
             choices.forEachIndexed { i, c ->
-                DropdownMenuItem(
-                    text = { T(c, color = if (c == value) Accent else Ink) },
-                    onClick = { change(c); open = false },
-                    // Right to left: the pencil comes first, so the bin sits on its left
-                    trailingIcon = {
-                        Row {
-                            EditButton { editing = i; text = c; open = false }
-                            TrashButton { removing = i; open = false }
-                        }
-                    })
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    T(c, Modifier.weight(1f).clickable { change(c); collapse() }.padding(14.dp), color = Ink)
+                    EditButton { editing = i; text = c; collapse() }
+                    TrashButton { removing = i; collapse() }
+                }
             }
             // One past the last row means a new choice
-            DropdownMenuItem(
-                text = { T("＋ افزودن", color = Accent) },
-                onClick = { editing = choices.size; text = ""; open = false })
+            AddButton("افزودن $label") { editing = choices.size; text = ""; collapse() }
         }
     }
     // ConfirmDialog closes itself before it runs the action, so the row number is kept here
@@ -250,34 +277,45 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
 
     Column(Modifier.fillMaxSize()) {
         PageHeader("طرح درس", selection, history)
-        if (ready) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-            var menu by remember { mutableStateOf(false) }
+        if (ready && plans.isEmpty()) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            // Without any plan: a compact solid button with a plus, in the middle
             val back = if (Look.light) Color.White else Color.Black
-            if (plan != null) Pill("${plan.name}  ▼", Modifier.fillMaxWidth()) { menu = true }
-            // Without a plan: a compact solid button with a plus, in the middle
-            else Button({ if (plans.isEmpty()) choosing = true else menu = true },
-                    Modifier.align(Alignment.Center).height(48.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = back)) {
-                    T("＋  انتخاب یا ساخت طرح درس", color = back)
+            Button({ choosing = true }, Modifier.align(Alignment.Center).height(48.dp),
+                colors = solidButtonColors()) {
+                T("＋  انتخاب یا ساخت طرح درس", color = back)
+            }
+        }
+        // The list of plans opens in place, shaped like the school and class boxes
+        else if (ready) {
+            val me = remember { Any() }
+            val open = OpenPicker.current === me
+            fun collapse() { OpenPicker.current = null }
+            val shape = RoundedCornerShape(16.dp)
+            BackHandler(open) { collapse() }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp)
+                .clip(shape).border(0.5.dp, SoftLine, shape)) {
+                Row(Modifier.fillMaxWidth().clickable { if (open) collapse() else OpenPicker.current = me }.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    T(plan?.name ?: "انتخاب یا ساخت طرح درس", Modifier.weight(1f))
+                    T(if (open) "▲" else "▼", size = 11, color = Accent)
                 }
-            DropdownMenu(menu, { menu = false }, Modifier.fillMaxWidth(0.9f)) {
-                plans.forEach { p ->
-                    DropdownMenuItem(
-                        text = { T(if (p.id == plan?.id) "✓ ${p.name}" else p.name) },
-                        onClick = { use(p.id); changes++; menu = false },
-                        // The current plan carries its rename and delete icons
-                        trailingIcon = if (p.id != plan?.id) null else ({
-                            Row {
-                                EditButton { menu = false; renaming = p.name }
-                                TrashButton { menu = false; deleting = true }
+                if (open) {
+                    HorizontalDivider(thickness = 0.5.dp, color = SoftLine)
+                    Column(Modifier.heightIn(max = 192.dp).verticalScroll(rememberScrollState())) {
+                        plans.forEach { p ->
+                            val current = p.id == plan?.id
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                T(if (current) "✓ ${p.name}" else p.name,
+                                    Modifier.weight(1f).clickable { use(p.id); changes++; collapse() }.padding(14.dp))
+                                // The current plan carries its rename and delete icons
+                                if (current) {
+                                    EditButton { collapse(); renaming = p.name }
+                                    TrashButton { collapse(); deleting = true }
+                                }
                             }
-                        })
-                    )
-                }
-                Button({ menu = false; choosing = true },
-                    Modifier.align(Alignment.CenterHorizontally).padding(8.dp).height(48.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = back)) {
-                    T("＋  افزودن طرح درس", color = back)
+                        }
+                    }
+                    AddButton("افزودن طرح درس") { collapse(); choosing = true }
                 }
             }
         }
@@ -386,14 +424,17 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                     OutlinedTextField(subject, { subject = it }, label = { T("درس") }, singleLine = true)
                     ChoiceField("پایه", grade, GRADES) { grade = it }
                     ChoiceField("رشته", field, FIELDS) { field = it }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         T("جلسه در هفته:", size = 13)
                         (1..shown).forEach { n ->
                             // The chosen number has a frame, so it stands out in both themes
                             TextButton({ perWeek = n; if (n <= 2) shown = 2 },
-                                Modifier.weight(1f).padding(horizontal = 3.dp)
-                                    .border(2.dp, if (n == perWeek) Ink else Color.Transparent, RoundedCornerShape(10.dp)),
-                                contentPadding = PaddingValues(0.dp)) { T(faNumber(n), color = if (n == perWeek) Ink else Color.Gray) }
+                                Modifier.weight(1f), contentPadding = PaddingValues(0.dp)) {
+                                // The frame is smaller than the button, and as thin as the frame of the windows
+                                Box(Modifier.size(32.dp)
+                                    .border(1.dp, if (n == perWeek) Ink else Color.Transparent, RoundedCornerShape(8.dp)),
+                                    Alignment.Center) { T(faNumber(n), color = if (n == perWeek) Ink else Color.Gray) }
+                            }
                         }
                         if (shown < MAX_SESSIONS)
                             TextButton({ shown++; perWeek = shown }, Modifier.weight(1f), contentPadding = PaddingValues(0.dp)) {
@@ -417,11 +458,10 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                     }
                     Spacer(Modifier.height(8.dp))
                     // Solid, like the button that opens this window
-                    val back = if (Look.light) Color.White else Color.Black
                     Button({ create(emptyList(), perWeek) }, Modifier.align(Alignment.CenterHorizontally).height(48.dp),
                         enabled = subject.isNotBlank(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = back)) {
-                        T("＋  پر کردن فرم", color = if (subject.isNotBlank()) back else Color.Gray)
+                        colors = solidButtonColors()) {
+                        T("＋  پر کردن فرم")
                     }
                     TextButton({ helping = true }) { T("راهنما", size = 13) }
                 }
