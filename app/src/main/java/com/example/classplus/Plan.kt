@@ -142,6 +142,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
     var choosing by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<PlanItem?>(null) }
     var deleting by remember { mutableStateOf(false) }
+    var helping by remember { mutableStateOf(false) }
     var clearingKhordad by remember { mutableStateOf(false) }
 
     fun use(id: Long) { store(context).edit().putString(planOfKey(school, className), id.toString()).apply() }
@@ -171,8 +172,16 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
 
     Column(Modifier.fillMaxSize()) {
         PageHeader("طرح درس سالانه", selection, history)
-        if (ready) Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Pill(plan?.name ?: "انتخاب یا ساخت طرح درس", Modifier.fillMaxWidth()) { choosing = true }
+        if (ready) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            if (plan != null) Pill(plan.name, Modifier.fillMaxWidth()) { choosing = true }
+            // Without a plan: a compact solid button with a plus, in the middle
+            else {
+                val back = if (Look.light) Color.White else Color.Black
+                Button({ choosing = true }, Modifier.align(Alignment.Center).height(48.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = back)) {
+                    T("＋  انتخاب یا ساخت طرح درس", color = back)
+                }
+            }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (plan == null) Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
@@ -282,6 +291,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
                         pickExcel.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                             "application/octet-stream"))
                     }, enabled = subject.isNotBlank()) { T("ورود از اکسل", size = 13) }
+                    TextButton({ helping = true }) { T("راهنما", size = 13) }
                     if (plan != null) {
                         TextButton({ create(plan.items, plan.perWeek, plan.khordad) }, enabled = subject.isNotBlank()) { T("کپی از طرح فعلی", size = 13) }
                         TextButton({ update(plan.copy(name = name)); choosing = false }, enabled = subject.isNotBlank()) { T("تغییر نام طرح فعلی", size = 13) }
@@ -292,6 +302,25 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
             confirmButton = { CancelButton { choosing = false } }
         )
     }
+    if (helping) AlertDialog(
+        onDismissRequest = { helping = false },
+        title = { T("راهنمای ورود از اکسل", size = 17) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    "ابتدا نام درس را بنویسید، سپس «ورود از اکسل» را بزنید و فایل را انتخاب کنید.",
+                    "فقط فایل xlsx و برگهٔ اول آن خوانده می‌شود.",
+                    "ستون‌های «ماه»، «هفته» و «عناوین درس» لازم‌اند و «صفحات/فصل‌ها» اختیاری است.",
+                    "فرم دو ستونه (هفتهٔ اول و دوم کنار هم) هم خوانده می‌شود.",
+                    "هر سطر یک جلسه است؛ هر هفته حداکثر سه جلسه.",
+                    "اگر در یک خانه فقط «...» باشد، آن خانه خالی حساب می‌شود.",
+                    "جلسه‌ای که با «آزمون» شروع شود، آزمون (زرد) ثبت می‌شود.",
+                    "طرح جدیدی ساخته می‌شود و طرح‌های قبلی تغییر نمی‌کنند."
+                ).forEach { T("● $it", size = 13) }
+            }
+        },
+        confirmButton = { CancelButton { helping = false } }
+    )
     if (deleting && plan != null) ConfirmDialog("طرح «${plan.name}» برای همهٔ کلاس‌ها حذف شود؟", { deleting = false }) {
         savePlans(context, loadPlans(context).filter { it.id != plan.id })
         deleting = false; changes++
