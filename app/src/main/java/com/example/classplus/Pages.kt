@@ -77,6 +77,7 @@ private fun ExamTick(label: String, checked: Boolean, enabled: Boolean = true, o
         T(label, size = 13)
     }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Attendance(drafts: MutableMap<String, ClassList>, history: History, openRoster: () -> Unit, close: () -> Unit) {
     val context = LocalContext.current
@@ -175,10 +176,25 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, openRost
                     T("◀", color = if (newer != null) Accent else Color.DarkGray)
                 }
             }
-            // The end is the left side; the picture is always light
-            if (ready && students.isNotEmpty()) Box(Modifier.align(Alignment.CenterEnd)) {
+        }
+        if (ready && sessions.isEmpty()) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Alignment.CenterStart) {
+            T("این کلاس در برنامهٔ هفتگی نیست؛ همهٔ روزها نمایش داده می‌شوند.", size = 11, color = Accent)
+        }
+        // The share button faces the ticks, at the left edge (the end in RTL)
+        if (ready) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            // With large text the second tick moves to the next line instead of being cut
+            FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                val fromGradebook = date in graded
+                ExamTick(if (fromGradebook) "جلسهٔ آزمون (دفتر نمره)" else "جلسهٔ آزمون",
+                    fromGradebook || date in marked, enabled = !fromGradebook) {
+                    setExamDay(context, school, className, date, date !in marked)
+                    changes++
+                }
+                ExamTick("همهٔ آزمون‌ها", examsOnly) { examsOnly = !examsOnly }
+            }
+            if (ready && students.isNotEmpty()) Box {
                 ShareButton {
-                    shareScores(context, listOf("حضور و غیاب", "$school - $className", shownDate),
+                    shareScores(context, listOf("حضور و غیاب", "${shortSchool(school)}/ $className", shownDate),
                         "نام و نام خانوادگی",
                         students.map { s ->
                             "${s.first} ${s.last}" to when (day.optString(s.code)) {
@@ -190,19 +206,6 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, openRost
                         dark = false, valueHeader = "وضعیت", chooser = "اشتراک‌گذاری حضور و غیاب")
                 }
             }
-        }
-        if (ready && sessions.isEmpty()) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Alignment.CenterStart) {
-            T("این کلاس در برنامهٔ هفتگی نیست؛ همهٔ روزها نمایش داده می‌شوند.", size = 11, color = Accent)
-        }
-        if (ready) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-            val fromGradebook = date in graded
-            ExamTick(if (fromGradebook) "جلسهٔ آزمون (دفتر نمره)" else "جلسهٔ آزمون",
-                fromGradebook || date in marked, enabled = !fromGradebook) {
-                setExamDay(context, school, className, date, date !in marked)
-                changes++
-            }
-            ExamTick("همهٔ آزمون‌ها", examsOnly) { examsOnly = !examsOnly }
         }
         // A marked session with no exam in the gradebook yet
         if (ready && !examsOnly && students.isNotEmpty() && date in marked && date !in graded)
@@ -262,7 +265,8 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, openRost
             }
         }
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill(if (taught) "عناوین تدریس‌شده ✓" else "عناوین تدریس‌شده", Modifier.weight(1f), enabled = ready) { topicsOpen = true }
+            Pill(if (taught) "عناوین تدریس‌شده ✓" else "عناوین تدریس‌شده", Modifier.weight(1f), enabled = ready,
+                padding = PaddingValues(horizontal = 6.dp)) { topicsOpen = true }
             Pill("بستن", Modifier.weight(1f), onClick = close)
         }
         if (topicsOpen && ready) TopicsDialog(school, className, date, selection.classes, { target, targetDate ->

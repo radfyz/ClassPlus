@@ -48,6 +48,9 @@ internal fun sharePlanPdf(context: Context, plan: Plan) {
     // Right to left: month, then week, pages and title of each half
     var x = 520f
     val top = 66f
+    // The whole table, from the header row down to the foot of the page
+    val table = android.graphics.RectF(20f, top, 575f, 822f)
+    canvas.startTable(table, 10f)
     cell(x, top, 55f, 22f, "ماه", 10f, grey, 1.2f)
     repeat(2) {
         listOf("هفته", "صفحات/فصل‌ها", "عناوین درس").forEachIndexed { i, label ->
@@ -91,6 +94,9 @@ internal fun sharePlanPdf(context: Context, plan: Plan) {
         line.strokeWidth = 1.6f
         canvas.drawLine(20f, y, 575f, y, line)
     }
+
+    line.strokeWidth = 1.2f
+    canvas.endTable(table, line, 10f)
 
     document.finishPage(page)
     val file = File(File(context.cacheDir, "share").apply { mkdirs() }, "lesson-plan.pdf")

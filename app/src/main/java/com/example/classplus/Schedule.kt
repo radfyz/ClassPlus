@@ -4,7 +4,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import android.content.Context
 import android.icu.util.ULocale
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -25,7 +27,9 @@ import org.json.JSONObject
 import java.util.Calendar
 import java.util.Locale
 
-private val Days = listOf("شنبه", "یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه")
+// Saturday = 0. The first five are always shown; the others are added per school and year
+private val Days = listOf("شنبه", "یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه")
+private const val FIXED_DAYS = 5
 private const val DEFAULT_PERIODS = 4
 private const val MAX_PERIODS = 8
 private const val EARLY_MINUTES = 15
@@ -114,6 +118,11 @@ private fun saveWeek(c: Context, key: String, week: JSONObject) =
 
 private fun periodCount(week: JSONObject, day: Int) = week.optInt("n$day", DEFAULT_PERIODS)
 
+private fun shownDays(week: JSONObject) = Days.indices.filter { it < FIXED_DAYS || week.optBoolean("d$it") }
+
+private fun shownDays(weeks: List<Pair<String, JSONObject>>) =
+    Days.indices.filter { day -> day < FIXED_DAYS || weeks.any { it.second.optBoolean("d$day") } }
+
 // Each period is a start and end, in minutes after midnight
 private fun loadBells(c: Context, key: String): List<Pair<Int, Int>> {
     val a = JSONArray(prefs(c).getString(key, "[]"))
@@ -199,7 +208,6 @@ data class Lesson(val school: String, val className: String, val id: String)
 fun currentLesson(c: Context): Lesson? {
     val now = Calendar.getInstance()
     val day = now.get(Calendar.DAY_OF_WEEK) % 7   // Saturday = 0
-    if (day >= Days.size) return null
     val minute = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
     val year = currentSchoolYear()
     val date = "${now.get(Calendar.YEAR)}-${now.get(Calendar.DAY_OF_YEAR)}"
@@ -237,7 +245,8 @@ fun Schedule(drafts: MutableMap<String, ClassList>, history: History, close: () 
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         if (allSchools) T("برنامهٔ هفتگی/ همهٔ مدارس",
             Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 16.dp).wrapContentWidth(Alignment.CenterHorizontally), 19)
-        else PageHeader("برنامهٔ هفتگی", selection, history, editable = true)
+        else PageHeader(if (selection.school.isEmpty()) "برنامهٔ هفتگی" else "برنامهٔ هفتگی/ " + shortSchool(selection.school),
+            selection, history, editable = true)
         val label = "سال تحصیلی ${shownYear(year)} تا ${shownYear(year) + 1}"
         val ready = if (allSchools) selection.schools.isNotEmpty() else selection.school.isNotEmpty()
         val share: @Composable () -> Unit = {
@@ -246,28 +255,15 @@ fun Schedule(drafts: MutableMap<String, ClassList>, history: History, close: () 
                     schoolFirst, schoolOnly)
             }
         }
-        if (allSchools) BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-            // The share button sits over the middle of the last column; the year is centred on the whole width
-            val columns = selection.schools.maxOfOrNull { name ->
-                val week = loadWeek(context, weekKey(year, name))
-                Days.indices.maxOf { periodCount(week, it) }
-            } ?: DEFAULT_PERIODS
-            val column = maxWidth / (1.3f + columns)
-            Box(Modifier.fillMaxWidth()) {
-                Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
-                    T("▶", Modifier.clickable { year-- }.padding(12.dp), color = Accent)
-                    T(label)
-                    T("◀", Modifier.clickable { year++ }.padding(12.dp), color = Accent)
-                }
-                // Half a column plus half of the 48dp button
-                Box(Modifier.align(Alignment.CenterEnd).width(maxOf(column / 2 + 24.dp, 48.dp)), Alignment.CenterStart) { share() }
-            }
-        } else Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton({ year-- }) { T("▶", color = Accent) }
-            Box(Modifier.weight(1f), Alignment.Center) { T(label) }
-            TextButton({ year++ }) { T("◀", color = Accent) }
-            // The share button is one row down; its width stays so the year and arrows do not move
+        // One row for both views, so the arrows stand at the same places
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            // The same width as the share slot on the other side, so the year is centred
             Spacer(Modifier.width(48.dp))
+            T("▶", Modifier.clickable { year-- }.padding(12.dp), color = Accent)
+            Box(Modifier.weight(1f), Alignment.Center) { T(label) }
+            T("◀", Modifier.clickable { year++ }.padding(12.dp), color = Accent)
+            // With one school the share button is one row down; its width stays so the arrows do not move
+            Box(Modifier.width(48.dp), Alignment.Center) { if (allSchools) share() }
         }
         val school = selection.school
         val className = selection.className
@@ -323,14 +319,15 @@ private fun allSchoolsLines(className: String, subject: String, school: String,
 }
 
 // School names are saved with their type in front; the shared picture shows the name alone
-private fun shortSchool(school: String) = school.removePrefix("دبیرستان ").removePrefix("هنرستان ")
+internal fun shortSchool(school: String) = school.removePrefix("دبیرستان ").removePrefix("هنرستان ")
 
 // One school's timetable, or every school's in one table, as a picture
 private fun shareWeek(context: Context, year: Int, schools: List<String>, all: Boolean, dark: Boolean,
                       schoolFirst: Boolean, schoolOnly: Boolean) {
     val weeks = schools.map { it to loadWeek(context, weekKey(year, it)) }
     val columns = weeks.maxOfOrNull { (_, week) -> Days.indices.maxOf { periodCount(week, it) } } ?: DEFAULT_PERIODS
-    val cells = Days.indices.map { day ->
+    val days = shownDays(weeks)
+    val cells = days.map { day ->
         List(columns) { i ->
             weeks.flatMap { (school, week) ->
                 val className = if (i < periodCount(week, day)) week.optString("c${day}_$i") else ""
@@ -349,17 +346,17 @@ private fun shareWeek(context: Context, year: Int, schools: List<String>, all: B
     val marks = if (all) loadMarks(context, year) else null
     val shown = marks?.cells.orEmpty().filterKeys { key ->
         val (day, period) = key.split('_').map { it.toInt() }
-        day in Days.indices && period < columns
+        day in days && period < columns
     }
     val fills = shown.entries.associate { (key, mark) ->
         val (day, period) = key.split('_').map { it.toInt() }
-        (day to period) to markColor(marks!!.colors[mark - 1], dark).toInt()
+        (days.indexOf(day) to period) to markColor(marks!!.colors[mark - 1], dark).toInt()
     }
     val legend = shown.values.distinct().sorted().map { markColor(marks!!.colors[it - 1], dark).toInt() to marks!!.labels[it - 1] }
     shareTimetable(context,
         listOf("برنامهٔ هفتگی/ " + if (all) "همهٔ مدارس" else shortSchool(schools.first()),
             "سال تحصیلی ${faNumber(shownYear(year))} تا ${faNumber(shownYear(year) + 1)}"),
-        Days, cells, dark, shadeEmpty = all, fills = fills, legend = legend)
+        days.map { Days[it] }, cells, dark, shadeEmpty = all, fills = fills, legend = legend)
 }
 
 // The same table holding every school's lessons, for viewing only
@@ -380,9 +377,11 @@ private fun AllSchoolsTimetable(year: Int, schools: List<String>, schoolFirst: B
             Cell(1.3f) { T("روز", Modifier.fillMaxWidth(), 12, Accent) }
             for (i in 1..columns) Cell(1f) { T("زنگ $i", Modifier.fillMaxWidth(), 11, Accent) }
         }
-        Days.forEachIndexed { day, name ->
+        val days = shownDays(weeks)
+        days.forEach { day ->
+            val name = Days[day]
             // A row grows when two schools use the same period
-            Row(Modifier.height(IntrinsicSize.Min).heightIn(min = 58.dp).tableCorners(false, day == Days.lastIndex)) {
+            Row(Modifier.height(IntrinsicSize.Min).heightIn(min = 58.dp).tableCorners(false, day == days.last())) {
                 Cell(1.3f) { T(name, Modifier.fillMaxWidth(), 12, Accent) }
                 for (i in 0 until columns) {
                   // A period with no class in any school is shaded
@@ -437,6 +436,7 @@ private fun AllSchoolsTimetable(year: Int, schools: List<String>, schoolFirst: B
 }
 
 // Days are rows; in RTL the day name is on the right and the + column on the left
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Timetable(year: Int, school: String, schools: List<String>, bellsOpen: Boolean,
                       classes: List<String>, history: History) {
@@ -445,6 +445,7 @@ private fun Timetable(year: Int, school: String, schools: List<String>, bellsOpe
     var changes by remember { mutableStateOf(0) }
     var picking by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var removing by remember { mutableStateOf<Int?>(null) }
+    var removingDay by remember { mutableStateOf<Int?>(null) }
     // The question asked before a lesson that collides with another school is saved
     var warning by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     // Read again after the bell times dialog closes
@@ -452,7 +453,7 @@ private fun Timetable(year: Int, school: String, schools: List<String>, bellsOpe
     val week = remember(changes, history.version, classes) { loadWeek(context, key) }
     val columns = Days.indices.maxOf { periodCount(week, it) }
     val previous = weekKey(year - 1, school)
-    val canCopy = week.length() == 0 && prefs(context).contains(previous)
+    val canCopy = week.keys().asSequence().all { it.startsWith("d") } && prefs(context).contains(previous)
 
     fun addPeriod(day: Int) {
         val old = periodCount(week, day)
@@ -491,6 +492,28 @@ private fun Timetable(year: Int, school: String, schools: List<String>, bellsOpe
         changes++
     }
 
+    // Adds or removes an extra day with all it holds; undo brings both back
+    fun setDay(day: Int, on: Boolean) {
+        val keys = listOf("d$day", "n$day") + (0 until MAX_PERIODS).flatMap { listOf("c${day}_$it", "s${day}_$it") }
+        val before = keys.associateWith { week.opt(it) }
+        val after: Map<String, Any?> = keys.associateWith { if (on && it == "d$day") true else null }
+        fun write(k: String, values: Map<String, Any?>, classes: List<String>) {
+            val w = loadWeek(context, k)
+            values.forEach { (name, value) ->
+                // A class deleted in the meantime is not brought back
+                if (value == null || (name.startsWith("c") && value.toString() !in classes)) w.remove(name)
+                else w.put(name, value)
+            }
+            saveWeek(context, k, w)
+        }
+        write(key, after, classes)
+        history.add { sel, forward ->
+            write(weekKey(year, sel.school), if (forward) after else before, sel.classes)
+            true
+        }
+        changes++
+    }
+
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
         // Shown only when some day has an added period
         val removable = columns > DEFAULT_PERIODS
@@ -500,8 +523,10 @@ private fun Timetable(year: Int, school: String, schools: List<String>, bellsOpe
             for (i in 1..columns) Cell(1f) { T("زنگ $i", size = 11, color = Accent) }
             Cell(0.8f) {}
         }
-        Days.forEachIndexed { day, name ->
-            Row(Modifier.height(58.dp).tableCorners(false, day == Days.lastIndex)) {
+        val days = shownDays(week)
+        days.forEach { day ->
+            val name = Days[day]
+            Row(Modifier.height(58.dp).tableCorners(false, day == days.last())) {
                 if (removable) Cell(0.8f) {
                     val count = periodCount(week, day)
                     if (count > DEFAULT_PERIODS) RemoveButton("حذف آخرین زنگ $name") {
@@ -509,7 +534,12 @@ private fun Timetable(year: Int, school: String, schools: List<String>, bellsOpe
                         if (week.optString("c${day}_${count - 1}").isEmpty()) removePeriod(day) else removing = day
                     }
                 }
-                Cell(1.3f) { T(name, size = 12, color = Accent) }
+                Cell(1.3f) {
+                    // An added day is removed by holding its name
+                    val hold = if (day < FIXED_DAYS) Modifier
+                        else Modifier.combinedClickable(onLongClick = { removingDay = day }, onClick = {})
+                    Box(Modifier.fillMaxSize().then(hold), Alignment.Center) { T(name, size = 12, color = Accent) }
+                }
                 for (i in 0 until columns) {
                     val clashes = all.clashes(school, day, i)
                     val frame = if (clashes.isNotEmpty() && i < periodCount(week, day) &&
@@ -522,7 +552,8 @@ private fun Timetable(year: Int, school: String, schools: List<String>, bellsOpe
                                 .ifEmpty { loadSubject(context, year, school, className) }
                             ProvideTextStyle(TextStyle(textAlign = TextAlign.Center)) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    T(className, size = 11)
+                                    // An empty line here would push the faded lines below the middle
+                                    if (className.isNotEmpty()) T(className, size = 11)
                                     if (subject.isNotEmpty()) T(subject, size = 9, color = Accent)
                                     // An empty period shows, faded, who already has this time
                                     if (className.isEmpty()) clashes.firstOrNull()?.let { busy ->
@@ -541,11 +572,21 @@ private fun Timetable(year: Int, school: String, schools: List<String>, bellsOpe
                 }
             }
         }
+        (Days.indices - days.toSet()).forEach { day ->
+            Pill("افزودن ${Days[day]}", Modifier.fillMaxWidth().padding(top = 12.dp)) { setDay(day, true) }
+        }
         if (canCopy) Pill("کپی برنامه و ساعت‌های سال قبل", Modifier.fillMaxWidth().padding(top = 12.dp)) {
             saveWeek(context, key, loadWeek(context, previous))
             saveBells(context, bellKey(year, school), loadBells(context, bellKey(year - 1, school)))
             copySubjects(context, year, school, classes)
             changes++
+        }
+    }
+
+    removingDay?.let { day ->
+        ConfirmDialog("${Days[day]} و درس‌های ثبت‌شده در آن حذف شود؟", { removingDay = null }) {
+            setDay(day, false)
+            removingDay = null
         }
     }
 

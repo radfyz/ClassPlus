@@ -2,6 +2,9 @@ package com.example.classplus
 
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -116,7 +119,7 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoste
             store(exams.filterNot { it.id == e.id })
         }
     }
-    val heading = "$school  |  $className"
+    val heading = "${shortSchool(school)}/ $className"
     stats?.let { StatsDialog(it, students) { stats = null } }
 
     val exam = editing
@@ -188,7 +191,7 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoste
                     items(exams.reversed()) { e ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f).clickable { editing = e }.padding(16.dp)) {
-                                T(listOf(e.title, e.subject).filter { it.isNotEmpty() }.joinToString(" - "))
+                                T(listOf(e.title, e.subject).filter { it.isNotEmpty() }.joinToString("/ "))
                                 T("${showDate(e.date)}  |  از ${format(e.max)}", size = 12, color = Accent)
                             }
                             IconButton({ progress = e.subject }) { ProgressIcon() }
@@ -273,6 +276,51 @@ internal fun NewExam(old: Exam? = null, start: String? = null, cancel: () -> Uni
 // Hides the score column on screen only; shared pictures and pages always keep the scores.
 // Stays as chosen while the app is running.
 private var hideScores by mutableStateOf(false)
+
+// A small box for the app's password, checked when the keyboard's done key is pressed
+@Composable
+private fun PasswordBox(modifier: Modifier, right: () -> Unit) {
+    val context = LocalContext.current
+    var text by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    val shape = RoundedCornerShape(12.dp)
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    BasicTextField(
+        text, { text = it },
+        modifier.width(110.dp).height(38.dp).background(HeaderFill, shape).border(1.dp, Line, shape)
+            .focusRequester(focus),
+        singleLine = true,
+        textStyle = TextStyle(color = Ink, fontSize = 15.sp, textAlign = TextAlign.Center),
+        cursorBrush = SolidColor(Accent),
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = {
+            val problem = AppLock.check(context, text)
+            if (problem == null) right() else {
+                Toast.makeText(context, problem, Toast.LENGTH_SHORT).show()
+                text = ""
+            }
+        }),
+        decorationBox = { field ->
+            Box(Modifier.padding(horizontal = 8.dp), Alignment.Center) {
+                if (text.isEmpty()) T("رمز رو بزن.", size = 13, color = Accent)
+                field()
+            }
+        }
+    )
+}
+
+// Three centred lines, each shorter than the one above
+@Composable
+private fun SortIcon() {
+    val color = Accent
+    Canvas(Modifier.size(22.dp).semantics { contentDescription = "مرتب‌سازی" }) {
+        listOf(0.25f to 0.9f, 0.5f to 0.6f, 0.75f to 0.3f).forEach { (y, length) ->
+            drawLine(color, Offset(size.width * (1 - length) / 2, size.height * y),
+                Offset(size.width * (1 + length) / 2, size.height * y), 1.8.dp.toPx(), StrokeCap.Round)
+        }
+    }
+}
 
 @Composable
 private fun EyeIcon(closed: Boolean) =
@@ -379,7 +427,7 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
                             selected = e.id == exam.id,
                             text = {
                                 Column {
-                                    T(listOf(e.title, e.subject).filter { it.isNotEmpty() }.joinToString(" - "),
+                                    T(listOf(e.title, e.subject).filter { it.isNotEmpty() }.joinToString("/ "),
                                         color = if (e.id == exam.id) Accent else Color.Unspecified)
                                     T(showDate(e.date), size = 11, color = Accent)
                                 }
@@ -394,7 +442,7 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
                 !bad
             }, web = {
                 shareGradePage(context,
-                    listOf(heading, listOf(exam.title, exam.subject).filter { it.isNotEmpty() }.joinToString(" - "),
+                    listOf(heading, listOf(exam.title, exam.subject).filter { it.isNotEmpty() }.joinToString("/ "),
                         "${showDate(exam.date)}  |  نمره از ${format(exam.max)}"),
                     list.map { s ->
                         val v = scores[s.code] ?: ""
@@ -403,7 +451,7 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
                     })
             }) { dark ->
                 shareScores(context,
-                    listOf(heading, listOf(exam.title, exam.subject).filter { it.isNotEmpty() }.joinToString(" - "),
+                    listOf(heading, listOf(exam.title, exam.subject).filter { it.isNotEmpty() }.joinToString("/ "),
                         "${showDate(exam.date)}  |  نمره از ${format(exam.max)}"),
                     if (showCode) "کد ملی" else "نام و نام خانوادگی",
                     // Every student, in the chosen order, whatever the search box shows
@@ -421,7 +469,7 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
           val scoreCentre = maxWidth * ((0.8f + 1f / 2) / (0.5f + 2f + 1f + 0.8f))
           // Start is the right side in RTL
           Box(Modifier.align(Alignment.CenterStart)) {
-            TextButton({ menu = true }) { T("مرتب‌سازی: ${sort.title} ▼", size = 13) }
+            IconButton({ menu = true }) { SortIcon() }
             DropdownMenu(menu, { menu = false }) {
                 Sort.values().filter { it != Sort.CODE || showCode }.forEach { option ->
                     MenuItem(selected = option == sort, text = { T(option.title) },
@@ -430,8 +478,19 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
             }
           }
           // The button is 48 dp wide, so its middle is 24 dp in from its edge
-          IconButton({ focus.clearFocus(); hideScores = !hideScores },
-              Modifier.align(Alignment.CenterEnd).padding(end = scoreCentre - 24.dp)) { EyeIcon(hideScores) }
+          val lockContext = LocalContext.current
+          var asking by remember { mutableStateOf(false) }
+          // Hiding is free; showing the scores again asks for the app's password, if one is set
+          IconButton({
+              focus.clearFocus()
+              if (hideScores && AppLock.enabled(lockContext)) asking = !asking
+              else { hideScores = !hideScores; asking = false }
+          }, Modifier.align(Alignment.CenterEnd).padding(end = scoreCentre - 24.dp)) { EyeIcon(hideScores) }
+          // Right of the eye (the start side of its place in RTL)
+          if (asking) PasswordBox(Modifier.align(Alignment.CenterEnd).padding(end = scoreCentre + 24.dp)) {
+              hideScores = false
+              asking = false
+          }
           if (exists) Row(Modifier.align(Alignment.CenterEnd).height(48.dp).toggleable(codeChecked, role = Role.Checkbox, onValueChange = setShowCode)
               .padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
               TickBox(codeChecked)
@@ -555,7 +614,7 @@ private fun StudentGrades(heading: String, s: Student, exams: List<Exam>, close:
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp)) {
             exams.groupBy { it.subject }.forEach { (subject, list) ->
                 item {
-                    T("${subject.ifEmpty { "بدون نام درس" }}  |  میانگین از ۲۰: ${average(list)}",
+                    T("${subject.ifEmpty { "بدون نام درس" }}/ میانگین از ۲۰: ${average(list)}",
                         Modifier.padding(top = 16.dp, bottom = 8.dp), color = Accent)
                     ProgressChart(s.code, list)
                 }

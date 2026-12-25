@@ -83,6 +83,8 @@ private fun pdf(c: Context, title: String, rows: List<List<String>>): File {
             paint.textSize = 13f
             paint.style = Paint.Style.FILL
             canvas.drawText(title, 421f, 34f, paint)
+            val table = android.graphics.RectF(814f - 165f - 68f * chunk.size, 50f, 814f, 50f + (part.size + 1) * 21f)
+            canvas.startTable(table, 10f)
             (listOf(rows[0]) + part).forEachIndexed { r, row ->
                 var right = 814f
                 (listOf(0) + chunk).forEach { i ->
@@ -100,6 +102,8 @@ private fun pdf(c: Context, title: String, rows: List<List<String>>): File {
                     right -= width
                 }
             }
+            paint.style = Paint.Style.STROKE
+            canvas.endTable(table, paint, 10f)
             doc.finishPage(sheet)
         }
     }
@@ -138,7 +142,7 @@ internal fun ClassReport(close: () -> Unit) {
     fun export(asPdf: Boolean) {
         runCatching {
             val rows = table(context, school, cls, subject, grades, attendance)
-            if (asPdf) sendFile(context, pdf(context, listOfNotNull("گزارش کلاس", school, cls, subject).joinToString(" - "), rows),
+            if (asPdf) sendFile(context, pdf(context, listOfNotNull("گزارش کلاس", shortSchool(school), cls, subject).joinToString("/ "), rows),
                 "application/pdf", "گزارش کلاس")
             else sendFile(context, excel(context, rows),
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "گزارش کلاس")

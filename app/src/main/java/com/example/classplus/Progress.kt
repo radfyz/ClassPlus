@@ -70,7 +70,7 @@ internal fun ProgressScreen(heading: String, subject: String, all: List<Exam>, s
     val scroll = rememberScrollState()
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         T(heading, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp), 15, Accent)
-        T("پیشرفت" + if (subject.isEmpty()) "" else " - $subject", Modifier.padding(16.dp), 19)
+        T("پیشرفت" + if (subject.isEmpty()) "" else "/ $subject", Modifier.padding(16.dp), 19)
         BoxWithConstraints(Modifier.weight(1f).padding(horizontal = 8.dp)) {
             // The same column widths as the gradebook; more exams are reached by scrolling
             val unit = maxWidth / 4.3f
@@ -81,7 +81,7 @@ internal fun ProgressScreen(heading: String, subject: String, all: List<Exam>, s
                 Box(Modifier.width(unit * 0.8f), Alignment.Center) {
                     ThemedShareButton { dark ->
                         shareProgress(context,
-                            listOf(heading, "پیشرفت" + if (subject.isEmpty()) "" else " - $subject", "نمره‌ها از ۲۰"),
+                            listOf(heading, "پیشرفت" + if (subject.isEmpty()) "" else "/ $subject", "نمره‌ها از ۲۰"),
                             exams.map { it.title.ifEmpty { showDate(it.date) } },
                             students.map { s ->
                                 val values = exams.map { e -> e.scores[s.code]?.toDoubleOrNull()?.let { it / e.max * 20 } }

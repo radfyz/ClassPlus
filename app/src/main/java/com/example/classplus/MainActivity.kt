@@ -413,6 +413,7 @@ fun App(resumes: Int) {
                 // Kept outside the menu, so it is still there when the file window returns
                 val backup = rememberBackupActions()
                 if (help) InfoDialog("راهنما", listOf(
+                    "برنامهٔ هفتگی: دکمهٔ «افزودن پنجشنبه» زیر جدول، با یک لمس آن را اضافه می‌کند. برای حذف، انگشت را روی «پنجشنبه» نگه دارید.",
                     "دفتر نمره: روی اسم دانش‌آموز بزنید تا بارم‌زنی، دوربین و گالری باز شود.",
                     "بارم‌ها: نگه داشتن دکمه آن را ویرایش می‌کند.",
                     "بارم واردشده: برای حذف، روی آن نگه دارید.",

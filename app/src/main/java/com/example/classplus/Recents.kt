@@ -91,7 +91,7 @@ fun RecentList(modifier: Modifier, open: (Recent) -> Unit) {
         }
         Column {
             rows.forEach { (recent, name) ->
-                val place = listOf(recent.school, recent.className).filter { it.isNotEmpty() }.joinToString("  |  ")
+                val place = listOf(shortSchool(recent.school), recent.className).filter { it.isNotEmpty() }.joinToString("/ ")
                 Column(Modifier.fillMaxWidth().height(rowHeight).clickable { open(recent) }.padding(start = 16.dp, end = 28.dp),
                     verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.Start) {
                     T(name, size = 14, lines = 1)

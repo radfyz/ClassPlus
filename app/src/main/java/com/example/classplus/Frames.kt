@@ -81,7 +81,7 @@ internal fun MenuItem(
         modifier = Modifier.padding(horizontal = 6.dp).clip(RoundedCornerShape(20.dp))
             .background(if (selected) accent.copy(alpha = 0.16f) else Color.Transparent)
             .semantics { this.selected = selected },
-        leadingIcon = icon?.let { { Glyph(it, Ink) } },
+        leadingIcon = icon?.let { { Glyph(it, if (selected) accent else Ink) } },
         trailingIcon = if (selected) { { Glyph(MenuGlyph.TICK, accent) } } else null,
         colors = MenuDefaults.itemColors(textColor = if (selected) accent else Ink)
     )

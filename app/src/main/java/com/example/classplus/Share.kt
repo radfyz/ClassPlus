@@ -61,6 +61,8 @@ fun shareScores(context: Context, titles: List<String>, nameHeader: String, rows
     val nameStart = left + 220f
     val numberStart = width - margin - 120f
     val right = width - margin
+    val table = android.graphics.RectF(left, top, right, top + (rows.size + 1) * row)
+    canvas.startTable(table)
     for (i in 0..rows.size) {
         val y = top + i * row
         if (i == 0 || i % 2 == 0) canvas.drawRect(left, y, right, y + row, fill)
@@ -73,6 +75,7 @@ fun shareScores(context: Context, titles: List<String>, nameHeader: String, rows
     val bottom = top + (rows.size + 1) * row
     canvas.drawLine(left, bottom, right, bottom, rule)
     for (x in listOf(left, nameStart, numberStart, right)) canvas.drawLine(x, top, x, bottom, rule)
+    canvas.endTable(table, rule)
 
     send(context, bitmap, "scores.png", chooser)
 }
@@ -115,6 +118,8 @@ internal fun shareProgress(context: Context, titles: List<String>, exams: List<S
     val edges = mutableListOf(width - margin)
     widths.forEachIndexed { i, w -> edges.add(edges.last() - w - if (i >= 2 && i < widths.lastIndex) extra else 0f) }
 
+    val table = android.graphics.RectF(edges.last(), top, edges.first(), bottom)
+    canvas.startTable(table)
     for (i in 0..rows.size) {
         val y = top + i * row
         if (i == 0 || i % 2 == 0) canvas.drawRect(edges.last(), y, edges.first(), y + row, fill)
@@ -132,6 +137,7 @@ internal fun shareProgress(context: Context, titles: List<String>, exams: List<S
     }
     canvas.drawLine(edges.last(), bottom, edges.first(), bottom, rule)
     edges.forEach { canvas.drawLine(it, top, it, bottom, rule) }
+    canvas.endTable(table, rule)
     send(context, bitmap, "progress.png", "اشتراک‌گذاری پیشرفت")
 }
 
@@ -179,6 +185,8 @@ internal fun shareTimetable(context: Context, titles: List<String>, days: List<S
     val left = margin
     val right = width - margin
     val dayStart = right - dayWidth
+    val table = android.graphics.RectF(left, top, right, bottom)
+    canvas.startTable(table)
     canvas.drawRect(left, top, right, top + header, fill)
     canvas.drawRect(dayStart, top, right, bottom, fill)
     write("روز", dayStart + dayWidth / 2, top + header / 2, dayWidth - 16f, 32f)
@@ -209,6 +217,7 @@ internal fun shareTimetable(context: Context, titles: List<String>, days: List<S
     canvas.drawLine(left, bottom, right, bottom, rule)
     for (i in 0..columns) canvas.drawLine(left + i * cell, top, left + i * cell, bottom, rule)
     canvas.drawLine(right, top, right, bottom, rule)
+    canvas.endTable(table, rule)
 
     // The meaning of each colour, under the table on the right
     text.textAlign = Paint.Align.RIGHT
@@ -265,6 +274,19 @@ internal fun shareGradePage(context: Context, titles: List<String>, rows: List<T
     val file = File(File(context.cacheDir, "share").apply { mkdirs() }, "grades.html")
     file.writeText(page)
     sendFile(context, file, "text/html", "اشتراک‌گذاری صفحهٔ نمره‌ها")
+}
+
+// Tables in the pictures have the same rounded corners as in the app (12 dp, about 36 px here)
+private const val CORNER = 36f
+
+internal fun Canvas.startTable(area: android.graphics.RectF, corner: Float = CORNER) {
+    save()
+    clipPath(android.graphics.Path().apply { addRoundRect(area, corner, corner, android.graphics.Path.Direction.CW) })
+}
+
+internal fun Canvas.endTable(area: android.graphics.RectF, rule: Paint, corner: Float = CORNER) {
+    restore()
+    drawRoundRect(area, corner, corner, Paint(rule).apply { style = Paint.Style.STROKE; isAntiAlias = true })
 }
 
 private fun send(context: Context, bitmap: Bitmap, name: String, chooser: String) {
