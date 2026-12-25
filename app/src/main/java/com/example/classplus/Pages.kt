@@ -77,10 +77,10 @@ private fun ExamTick(label: String, checked: Boolean, enabled: Boolean = true, o
         T(label, size = 13)
     }
 
-@OptIn(ExperimentalLayoutApi::class)
 // The date the class calendar asks the attendance page to open
 internal var attendanceDate: String? = null
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Attendance(drafts: MutableMap<String, ClassList>, history: History, openRoster: () -> Unit, close: () -> Unit) {
     val context = LocalContext.current
