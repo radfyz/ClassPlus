@@ -69,8 +69,8 @@ internal fun ProgressScreen(heading: String, subject: String, all: List<Exam>, s
     val exams = all.filter { it.subject == subject }.sortedBy { it.date }
     val scroll = rememberScrollState()
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        T(heading, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp), 15, Accent)
-        T("پیشرفت" + if (subject.isEmpty()) "" else "/ $subject", Modifier.padding(16.dp), 19)
+        T(heading, Modifier.fillMaxWidth().padding(16.dp), 19)
+        T("پیشرفت" + if (subject.isEmpty()) "" else "/ $subject", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), 17)
         BoxWithConstraints(Modifier.weight(1f).padding(horizontal = 8.dp)) {
             // The same column widths as the gradebook; more exams are reached by scrolling
             val unit = maxWidth / 4.3f

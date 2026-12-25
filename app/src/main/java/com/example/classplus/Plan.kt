@@ -5,6 +5,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.TextStyle
 import android.content.Context
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.icu.text.SimpleDateFormat
 import android.icu.util.ULocale
 import androidx.compose.foundation.Canvas
@@ -139,6 +146,28 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
 
     fun use(id: Long) { store(context).edit().putString(planOfKey(school, className), id.toString()).apply() }
     fun update(p: Plan) { savePlans(context, loadPlans(context).map { if (it.id == p.id) p else it }); changes++ }
+    // The name and sessions per week chosen in the dialog, kept while the file picker is open
+    var importing by remember { mutableStateOf("" to 2) }
+    val scope = rememberCoroutineScope()
+    val pickExcel = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) scope.launch {
+            val read = runCatching { withContext(Dispatchers.IO) { readExcelPlan(context, uri) } }.getOrNull()
+            val message = if (read == null)
+                "فایل خوانده نشد. فایل xlsx با ستون‌های «ماه»، «هفته» و «عناوین درس» انتخاب کنید."
+            else if (read.items.isEmpty()) "هیچ جلسه‌ای در فایل پیدا نشد."
+            else {
+                val (name, chosen) = importing
+                val sessions = maxOf(chosen, read.items.maxOf { (it.id % 10).toInt() })
+                val p = Plan(System.currentTimeMillis(), name, read.items, sessions,
+                    read.items.any { it.id / 100 == MONTHS.lastIndex.toLong() })
+                savePlans(context, loadPlans(context) + p)
+                use(p.id); changes++
+                "${faNumber(read.items.size)} جلسه وارد شد." +
+                    if (read.skipped > 0) " ${faNumber(read.skipped)} سطر جا نگرفت." else ""
+            }
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         PageHeader("طرح درس سالانه", selection, history)
@@ -167,7 +196,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
                                 T("آزمون‌های پایان سال", Modifier.fillMaxWidth().background(ExamYellow).padding(12.dp)
                                     .wrapContentWidth(), 14, Color.Black)
                                 TextButton({ update(plan.copy(khordad = true)) }, Modifier.fillMaxWidth()) {
-                                    T("در خرداد کلاس تشکیل می‌شود", size = 13)
+                                    T("در خرداد کلاس تشکیل می‌شود.", size = 13)
                                 }
                             } else {
                                 Row {
@@ -247,6 +276,12 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, close: (
                         }
                     }
                     TextButton({ create(emptyList(), perWeek) }, enabled = subject.isNotBlank()) { T("ساخت طرح خالی", size = 13) }
+                    TextButton({
+                        importing = name to perWeek
+                        choosing = false
+                        pickExcel.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            "application/octet-stream"))
+                    }, enabled = subject.isNotBlank()) { T("ورود از اکسل", size = 13) }
                     if (plan != null) {
                         TextButton({ create(plan.items, plan.perWeek, plan.khordad) }, enabled = subject.isNotBlank()) { T("کپی از طرح فعلی", size = 13) }
                         TextButton({ update(plan.copy(name = name)); choosing = false }, enabled = subject.isNotBlank()) { T("تغییر نام طرح فعلی", size = 13) }

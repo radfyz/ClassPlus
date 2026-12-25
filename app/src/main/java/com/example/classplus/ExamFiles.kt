@@ -21,6 +21,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -220,7 +221,7 @@ internal fun ClipIcon(size: Dp = 20.dp) =
         }
     }
 
-// The paperclip of the score sheet; shown only when the exam has a PDF, and only opens it
+// The paperclip of the score sheet and the exam list; it only opens a PDF, and is faded without one
 @Composable
 internal fun ExamFilesButton(examId: Long, title: String) {
     val context = LocalContext.current
@@ -229,7 +230,11 @@ internal fun ExamFilesButton(examId: Long, title: String) {
             examFile(context, examId, kind)?.takeIf { it.extension == "pdf" }?.let { kind to it }
         }
     }
-    if (files.isEmpty()) return
+    if (files.isEmpty()) {
+        // A faded, disabled paperclip stands in for a missing PDF
+        IconButton({}, enabled = false) { Box(Modifier.alpha(0.3f)) { ClipIcon() } }
+        return
+    }
     var menu by remember { mutableStateOf(false) }
     Box {
         // A single file opens at once; with both, a menu asks which

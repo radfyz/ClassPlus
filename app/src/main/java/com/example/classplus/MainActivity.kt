@@ -668,6 +668,7 @@ class Selection(private val context: Context, private val drafts: MutableMap<Str
         val list = loadNames(context, "classes:$owner")
         if (new in list) return false
         moveClass(owner, old, owner, new)
+        renameBankClass(context, owner, old, new)
         val renamed = list.map { if (it == old) new else it }
         var selected = loadSelected(context, "className:$owner")
         if (selected == old) selected = new

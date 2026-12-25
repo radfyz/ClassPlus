@@ -150,7 +150,7 @@ internal fun PaperScreen(examId: Long, code: String, name: String, current: Stri
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().padding(10.dp), Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    T(name, Modifier.weight(1f), 17)
+                    T(name, Modifier.weight(1f), 19)
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
                     photos.forEachIndexed { i, f ->

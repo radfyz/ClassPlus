@@ -189,7 +189,6 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoste
             else if (tab == 0) {
                 if (exams.isEmpty()) Message("هنوز آزمونی ثبت نشده.")
                 else {
-                  val withFiles = remember(exams) { examFiles(context).mapNotNull { photoExam(it) }.toSet() }
                   LazyColumn {
                     items(exams.reversed()) { e ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -197,9 +196,9 @@ fun Gradebook(drafts: MutableMap<String, ClassList>, history: History, openRoste
                                 T(listOf(e.title, e.subject).filter { it.isNotEmpty() }.joinToString("/ "))
                                 T("${showDate(e.date)}  |  از ${format(e.max)}", size = 12, color = Accent)
                             }
-                            if (e.id in withFiles) ClipIcon(16.dp)
                             IconButton({ progress = e.subject }) { ProgressIcon() }
                             IconButton({ stats = e }) { StatsIcon() }
+                            ExamFilesButton(e.id, e.title)
                             EditButton { changing = e }
                             TrashButton { deleting = e }
                         }
@@ -352,9 +351,9 @@ private fun PasswordBox(modifier: Modifier, right: () -> Unit) {
 
 // Three centred lines, each shorter than the one above
 @Composable
-private fun SortIcon() {
+internal fun SortIcon(description: String = "مرتب‌سازی") {
     val color = Accent
-    Canvas(Modifier.size(22.dp).semantics { contentDescription = "مرتب‌سازی" }) {
+    Canvas(Modifier.size(22.dp).semantics { contentDescription = description }) {
         listOf(0.25f to 0.9f, 0.5f to 0.6f, 0.75f to 0.3f).forEach { (y, length) ->
             drawLine(color, Offset(size.width * (1 - length) / 2, size.height * y),
                 Offset(size.width * (1 + length) / 2, size.height * y), 1.8.dp.toPx(), StrokeCap.Round)
@@ -456,7 +455,7 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
     LaunchedEffect(sort, round, query) { listState.scrollToItem(0) }
 
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        T(heading, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp), 15, Accent)
+        T(heading, Modifier.fillMaxWidth().padding(16.dp), 19)
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
                 T("${exam.title} (از ${format(exam.max)}) ▼",
@@ -648,8 +647,8 @@ private fun StudentGrades(heading: String, s: Student, exams: List<Exam>, close:
         return if (values.isEmpty()) "-" else format(values.average())
     }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        T(heading, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp), 15, Accent)
-        T("${s.first} ${s.last}", Modifier.padding(16.dp), 19)
+        T(heading, Modifier.fillMaxWidth().padding(16.dp), 19)
+        T("${s.first} ${s.last}", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), 17)
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp)) {
             exams.groupBy { it.subject }.forEach { (subject, list) ->
                 item {

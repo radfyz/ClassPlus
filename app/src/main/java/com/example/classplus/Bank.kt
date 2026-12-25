@@ -9,6 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -40,11 +42,13 @@ import java.io.File
 
 // One file of the question bank; year is the Persian year in which the school year starts
 internal data class BankItem(val id: Long, val title: String, val kind: ExamFileKind, val year: Int,
-                             val school: String, val subject: String, val grade: String, val chapter: String)
+                             val school: String, val subject: String, val grade: String, val chapter: String,
+                             val cls: String = "")
 
 // A line of the page: a file added here, or one attached to an exam (item is null)
 private class BankRow(val title: String, val kind: ExamFileKind, val year: Int, val school: String,
-                    val subject: String, val grade: String, val chapter: String, val file: File, val item: BankItem?)
+                    val subject: String, val grade: String, val chapter: String, val file: File, val item: BankItem?,
+                    val cls: String, val exam: ExamRow? = null)
 
 internal fun bankFiles(c: Context): List<File> = File(c.filesDir, "bankfiles").listFiles()?.toList() ?: emptyList()
 private fun bankFile(c: Context, id: Long) = bankFiles(c).find { it.name.substringBeforeLast('.') == "$id" }
@@ -55,7 +59,8 @@ private fun loadBank(c: Context): List<BankItem> {
         val o = a.getJSONObject(i)
         BankItem(o.getLong("id"), o.getString("t"),
             if (o.getString("k") == ExamFileKind.KEY.code) ExamFileKind.KEY else ExamFileKind.QUESTIONS,
-            o.getInt("y"), o.getString("s"), o.getString("u"), o.getString("g"), o.getString("c"))
+            o.getInt("y"), o.getString("s"), o.getString("u"), o.getString("g"), o.getString("c"),
+            o.optString("l"))
     }
 }
 
@@ -63,7 +68,7 @@ private fun saveBank(c: Context, list: List<BankItem>) {
     val a = JSONArray()
     list.forEach {
         a.put(JSONObject().put("id", it.id).put("t", it.title).put("k", it.kind.code).put("y", it.year)
-            .put("s", it.school).put("u", it.subject).put("g", it.grade).put("c", it.chapter))
+            .put("s", it.school).put("u", it.subject).put("g", it.grade).put("c", it.chapter).put("l", it.cls))
     }
     store(c).edit().putString("bank", a.toString()).apply()
 }
@@ -74,13 +79,20 @@ internal fun renameBankSchool(c: Context, old: String, new: String) {
     if (list.any { it.school == old }) saveBank(c, list.map { if (it.school == old) it.copy(school = new) else it })
 }
 
+// A renamed class keeps its files
+internal fun renameBankClass(c: Context, school: String, old: String, new: String) {
+    val list = loadBank(c)
+    fun match(b: BankItem) = b.school == school && b.cls == old
+    if (list.any(::match)) saveBank(c, list.map { if (match(it)) it.copy(cls = new) else it })
+}
+
 private fun entries(c: Context): List<BankRow> {
     val own = loadBank(c).mapNotNull { b ->
-        bankFile(c, b.id)?.let { BankRow(b.title, b.kind, b.year, b.school, b.subject, b.grade, b.chapter, it, b) }
+        bankFile(c, b.id)?.let { BankRow(b.title, b.kind, b.year, b.school, b.subject, b.grade, b.chapter, it, b, b.cls) }
     }
     val exams = ClassDb.get(c).dao().allExams().flatMap { e ->
         ExamFileKind.values().mapNotNull { kind ->
-            examFile(c, e.id, kind)?.let { BankRow(e.title, kind, yearOfDate(e.date), e.school, e.subject, "", "", it, null) }
+            examFile(c, e.id, kind)?.let { BankRow(e.title, kind, yearOfDate(e.date), e.school, e.subject, "", "", it, null, e.cls, e) }
         }
     }
     return (own + exams).sortedWith(compareByDescending<BankRow> { it.year }.thenByDescending { it.file.lastModified() })
@@ -134,21 +146,33 @@ internal fun QuestionBank(close: () -> Unit) {
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<BankItem?>(null) }
     var deleting by remember { mutableStateOf<BankRow?>(null) }
+    var changingExam by remember { mutableStateOf<Exam?>(null) }
     var query by remember { mutableStateOf("") }
     var year by remember { mutableStateOf<Int?>(null) }
     var school by remember { mutableStateOf<String?>(null) }
+    var cls by remember { mutableStateOf<String?>(null) }
     var subject by remember { mutableStateOf<String?>(null) }
     var grade by remember { mutableStateOf<String?>(null) }
     var chapter by remember { mutableStateOf<String?>(null) }
+    var filtering by remember { mutableStateOf(false) }
 
     if (adding || editing != null) {
         BankForm(editing) { adding = false; editing = null; changes++ }
         return
     }
+    // The pencil of an exam's file opens the exam's own form
+    changingExam?.let { old ->
+        NewExam(old, cancel = { changingExam = null }) { new ->
+            if (new != old) editExam(context, new)
+            changingExam = null
+            changes++
+        }
+        return
+    }
     val q = normalizeName(query)
     val shown = all.filter { e ->
         (year == null || e.year == year) && (school == null || e.school == school) &&
-        (subject == null || e.subject == subject) && (grade == null || e.grade == grade) &&
+        (cls == null || e.cls == cls) && (subject == null || e.subject == subject) && (grade == null || e.grade == grade) &&
         (chapter == null || e.chapter == chapter) &&
         (q.isEmpty() || normalizeName("${e.title} ${e.subject} ${e.chapter}").contains(q))
     }
@@ -156,14 +180,27 @@ internal fun QuestionBank(close: () -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         T("بانک سوال", Modifier.padding(16.dp), 19)
-        SearchBox(query, "جستجوی عنوان، درس یا فصل") { query = it }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-                Arrangement.spacedBy(8.dp)) {
-            BankChoice("سال تحصیلی", year, all.map { it.year }.filter { it > 0 }.distinct(), ::yearName) { year = it }
-            BankChoice("مدرسه", school, values { it.school }, { it }) { school = it }
-            BankChoice("درس", subject, values { it.subject }, { it }) { subject = it }
-            BankChoice("پایه", grade, values { it.grade }, { it }) { grade = it }
-            BankChoice("فصل", chapter, values { it.chapter }, { it }) { chapter = it }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { SearchBox(query, "جستجوی عنوان، درس یا فصل") { query = it } }
+            Box(Modifier.padding(end = 8.dp)) {
+                IconButton({ filtering = !filtering }) { SortIcon("فیلتر") }
+                // A dot shows that a filter is on, even while the row is closed
+                if (listOf(year, school, cls, subject, grade, chapter).any { it != null })
+                    Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(7.dp).background(Accent, CircleShape))
+            }
+        }
+        if (filtering) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+                    Arrangement.spacedBy(8.dp)) {
+                BankChoice("سال تحصیلی", year, all.map { it.year }.filter { it > 0 }.distinct(), ::yearName) { year = it }
+                BankChoice("مدرسه", school, values { it.school }, { it }) { school = it; cls = null }
+                // Only the classes of the chosen school, when there is one
+                BankChoice("کلاس", cls, all.filter { school == null || it.school == school }.map { it.cls }
+                    .filter { it.isNotEmpty() }.distinct().sorted(), { it }) { cls = it }
+                BankChoice("درس", subject, values { it.subject }, { it }) { subject = it }
+                BankChoice("پایه", grade, values { it.grade }, { it }) { grade = it }
+                BankChoice("فصل", chapter, values { it.chapter }, { it }) { chapter = it }
+            }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (shown.isEmpty()) Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
@@ -176,15 +213,18 @@ internal fun QuestionBank(close: () -> Unit) {
                             T(e.title)
                             T((listOf("${e.kind.title} (${e.file.extension.uppercase()})", e.subject, e.grade, e.chapter)
                                 .filter { it.isNotEmpty() }).joinToString("، "), size = 12, color = Accent)
-                            T(listOfNotNull(e.school.ifEmpty { null }, if (e.year > 0) yearName(e.year) else null,
+                            T(listOfNotNull(e.school.ifEmpty { null }, e.cls.ifEmpty { null }, if (e.year > 0) yearName(e.year) else null,
                                 if (e.item == null) "از دفتر نمره" else null).joinToString("، "), size = 11, color = Color.Gray)
                         }
-                        TextButton({ shareFile(context, e.file, "${e.title} - ${e.kind.title}") }) { T("ارسال", size = 12) }
-                        // Files of exams are changed from the exam itself
-                        e.item?.let { item ->
-                            EditButton { editing = item }
-                            TrashButton { deleting = e }
+                        ShareButton { shareFile(context, e.file, "${e.title} - ${e.kind.title}") }
+                        // Files of exams are changed in the exam form, and can't be deleted from here
+                        EditButton {
+                            val x = e.exam
+                            if (x == null) editing = e.item
+                            else changingExam = Exam(x.id, x.title, x.subject, x.date, x.max,
+                                ClassDb.get(context).dao().scores(x.id).associate { it.code to it.value })
                         }
+                        TrashButton(e.item != null) { deleting = e }
                     }
                     HorizontalDivider(thickness = 0.5.dp, color = SoftLine)
                 }
@@ -212,6 +252,7 @@ private fun BankForm(old: BankItem?, done: () -> Unit) {
     var kind by remember { mutableStateOf(old?.kind ?: ExamFileKind.QUESTIONS) }
     var year by remember { mutableStateOf(old?.year ?: thisSchoolYear()) }
     var school by remember { mutableStateOf(old?.school ?: "") }
+    var cls by remember { mutableStateOf(old?.cls ?: "") }
     var subject by remember { mutableStateOf(old?.subject ?: "") }
     var grade by remember { mutableStateOf(old?.grade ?: "") }
     var chapter by remember { mutableStateOf(old?.chapter ?: "") }
@@ -249,7 +290,12 @@ private fun BankForm(old: BankItem?, done: () -> Unit) {
                     year = it ?: thisYear
                 }
                 BankChoice("مدرسه", school.ifEmpty { null }, loadNames(context, "schools"), { it }, "بدون مدرسه") {
+                    if (school != (it ?: "")) cls = ""
                     school = it ?: ""
+                }
+                BankChoice("کلاس", cls.ifEmpty { null },
+                    if (school.isEmpty()) emptyList() else loadNames(context, "classes:$school"), { it }, "بدون کلاس") {
+                    cls = it ?: ""
                 }
             }
             OutlinedTextField(subject, { subject = it }, Modifier.fillMaxWidth(), label = { T("درس") }, singleLine = true)
@@ -271,7 +317,7 @@ private fun BankForm(old: BankItem?, done: () -> Unit) {
                     }
                 }.isSuccess
                 if (saved) {
-                    val item = BankItem(id, title.trim(), kind, year, school, subject.trim(), grade.trim(), chapter.trim())
+                    val item = BankItem(id, title.trim(), kind, year, school, subject.trim(), grade.trim(), chapter.trim(), cls)
                     val list = loadBank(context)
                     saveBank(context, if (old == null) list + item else list.map { if (it.id == id) item else it })
                     done()
