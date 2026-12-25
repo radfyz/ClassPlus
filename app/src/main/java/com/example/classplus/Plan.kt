@@ -146,17 +146,24 @@ private fun ChoiceField(label: String, value: String, defaults: List<String>, ch
     Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(shape).border(0.5.dp, SoftLine, shape)) {
         val focus = LocalFocusManager.current
         Row(verticalAlignment = Alignment.CenterVertically) {
-            // Typed text is the value itself; the arrow alone opens the list
+            // Typed text is the value itself; a tap in the box opens the list along with the keyboard
+            val taps = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+            LaunchedEffect(taps) {
+                taps.interactions.collect {
+                    if (it is androidx.compose.foundation.interaction.PressInteraction.Release) OpenPicker.current = me
+                }
+            }
             BasicTextField(
                 value, change,
-                Modifier.weight(1f).padding(14.dp).onFocusChanged { if (it.isFocused) collapse() },
+                Modifier.weight(1f),
+                interactionSource = taps,
                 singleLine = true,
                 textStyle = TextStyle(color = Ink, fontFamily = Vazir, fontSize = 15.sp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
                 cursorBrush = SolidColor(Accent),
                 decorationBox = { field ->
-                    Box {
+                    Box(Modifier.padding(14.dp)) {
                         if (value.isEmpty()) T(label, color = Color.Gray)
                         field()
                     }
@@ -171,7 +178,7 @@ private fun ChoiceField(label: String, value: String, defaults: List<String>, ch
             // The window itself scrolls, so this list needs no scrolling of its own
             choices.forEachIndexed { i, c ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    T(c, Modifier.weight(1f).clickable { change(c); collapse() }.padding(14.dp), color = Ink)
+                    T(c, Modifier.weight(1f).clickable { focus.clearFocus(); change(c); collapse() }.padding(14.dp), color = Ink)
                     EditButton { editing = i; text = c; collapse() }
                     TrashButton { removing = i; collapse() }
                 }
@@ -441,27 +448,34 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                                 T("＋", color = Ink)
                             }
                     }
+                    // The main way in comes first, solid like the button that opens this window
+                    Button({ create(emptyList(), perWeek) }, Modifier.fillMaxWidth().height(48.dp),
+                        enabled = subject.isNotBlank(),
+                        colors = solidButtonColors()) {
+                        T("＋  پر کردن فرم")
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    // The two Excel buttons are secondary: outline only
                     // Ready-made form with one row per session, for the chosen number of sessions
-                    Pill("دریافت اکسل نمونه", Modifier.fillMaxWidth()) {
+                    OutlinedButton({
                         val file = java.io.File(java.io.File(context.cacheDir, "share").apply { mkdirs() },
                             "lesson-plan-$perWeek-sessions.xlsx")
                         context.assets.open("plan-$perWeek.xlsx").use { input -> file.outputStream().use { input.copyTo(it) } }
                         sendFile(context, file, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                             "دریافت اکسل نمونه")
+                    }, Modifier.fillMaxWidth().height(48.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Ink)) {
+                        T("دریافت اکسل نمونه")
                     }
                     Spacer(Modifier.height(8.dp))
-                    Pill("بارگذاری از فایل اکسل", Modifier.fillMaxWidth(), enabled = subject.isNotBlank()) {
+                    OutlinedButton({
                         importing = name to perWeek
                         choosing = false
                         pickExcel.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                             "application/octet-stream"))
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    // Solid, like the button that opens this window
-                    Button({ create(emptyList(), perWeek) }, Modifier.align(Alignment.CenterHorizontally).height(48.dp),
-                        enabled = subject.isNotBlank(),
-                        colors = solidButtonColors()) {
-                        T("＋  پر کردن فرم")
+                    }, Modifier.fillMaxWidth().height(48.dp), enabled = subject.isNotBlank(),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Ink)) {
+                        T("بارگذاری از فایل اکسل", color = if (subject.isNotBlank()) Ink else Color.Gray)
                     }
                     TextButton({ helping = true }) { T("راهنما", size = 13) }
                 }

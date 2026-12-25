@@ -1,7 +1,13 @@
 package com.example.classplus
 
 import android.content.Context
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -35,6 +41,49 @@ internal fun PageHeader(title: String, selection: Selection, history: History, e
 }
 
 private const val MAX_DAYS_BACK = 5 * 366
+
+// A student with this many absences in the school year counts as often absent
+private const val OFTEN_ABSENT = 3
+
+private enum class RowFilter { ALL, ABSENT, LATE, OFTEN, LAST_ABSENT }
+
+private enum class RowSort(val label: String, val first: String?) {
+    ROSTER("ترتیب دفتر کلاس", null), ABSENT("غایبین اول", "a"), LATE("تأخیرها اول", "l"), PRESENT("حاضرین اول", "")
+}
+
+@Composable
+private fun FilterChip(label: String, count: Int, selected: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    Box(Modifier.clip(shape).background(if (selected) ButtonFill else Color.Transparent)
+            .border(0.5.dp, if (selected) Ink else SoftLine, shape)
+            .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp)) {
+        T("$label: ${faNumber(count)}", size = 12, color = if (selected) Ink else Accent)
+    }
+}
+
+// Three lines, each shorter than the one above; starts from the right in RTL
+@Composable
+private fun SortButton(current: RowSort, onPick: (RowSort) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val color = Accent
+    Box {
+        IconButton({ open = true }) {
+            Canvas(Modifier.size(20.dp)) {
+                listOf(1f, 0.66f, 0.33f).forEachIndexed { i, part ->
+                    val y = size.height * (0.2f + 0.3f * i)
+                    drawLine(color, androidx.compose.ui.geometry.Offset(size.width, y),
+                        androidx.compose.ui.geometry.Offset(size.width * (1 - part), y), 2.dp.toPx())
+                }
+            }
+        }
+        DropdownMenu(open, { open = false }) {
+            RowSort.values().forEach { sort ->
+                DropdownMenuItem({ T(if (sort == current) "✓ ${sort.label}" else sort.label, size = 13) },
+                    { open = false; onPick(sort) })
+            }
+        }
+    }
+}
 
 // The days the arrows stop at, as days before today (newest first): the class's timetable days,
 // plus any day that already has a record. Empty if the timetable never has this class.
@@ -121,9 +170,12 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, openRost
     var query by remember(storeKey) { mutableStateOf("") }
     // Each student keeps the row number of the full list
     val q = normalizeName(query)
-    val found = students.withIndex().filter { nameMatches(it.value, q) }
+    var filter by remember(storeKey) { mutableStateOf(RowFilter.ALL) }
+    var sort by remember(storeKey) { mutableStateOf(RowSort.ROSTER) }
+    // Goes up on every choice, so tapping the same filter or sort again refreshes the list
+    var picks by remember { mutableStateOf(0) }
     val listState = rememberLazyListState()
-    LaunchedEffect(q) { listState.scrollToItem(0) }
+    LaunchedEffect(q, picks) { listState.scrollToItem(0) }
 
     var examsOnly by remember(storeKey) { mutableStateOf(false) }
     val marked = remember(storeKey, changes, history.version) {
@@ -151,6 +203,26 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, openRost
     fun yearOf(d: String) = yearOfDate(d)
     fun total(code: String, status: String) =
         all.keys().asSequence().count { yearOf(it) == yearOf(date) && all.getJSONObject(it).optString(code) == status }
+
+    // The session before the shown one. Without a timetable, it is the latest earlier day with a record
+    val previousDate = if (sessions.isNotEmpty()) older?.let {
+        storedDate(Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -it) }.time)
+    } else all.keys().asSequence().filter { it < date && all.getJSONObject(it).length() > 0 }.maxOrNull()
+    val previous = previousDate?.let { all.optJSONObject(it) }
+    fun passes(f: RowFilter, code: String) = when (f) {
+        RowFilter.ALL -> true
+        RowFilter.ABSENT -> day.optString(code) == "a"
+        RowFilter.LATE -> day.optString(code) == "l"
+        RowFilter.OFTEN -> total(code, "a") >= OFTEN_ABSENT
+        RowFilter.LAST_ABSENT -> previous?.optString(code) == "a"
+    }
+    // Rows are chosen and ordered only when the filter, sort, day or class changes, not on each mark,
+    // so a row never moves or disappears under the finger
+    val arranged = remember(students, storeKey, date, filter, sort, picks, history.version) {
+        val rows = students.withIndex().filter { passes(filter, it.value.code) }
+        sort.first?.let { first -> rows.sortedBy { if (day.optString(it.value.code) == first) 0 else 1 } } ?: rows
+    }
+    val found = arranged.filter { nameMatches(it.value, q) }
 
     newExamDate?.let { examDate ->
         NewExam(start = examDate, name = examTitle(context, school, className, examDate), cancel = { newExamDate = null }) { exam ->
@@ -187,19 +259,10 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, openRost
         if (ready && sessions.isEmpty()) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Alignment.CenterStart) {
             T("این کلاس در برنامهٔ هفتگی نیست؛ همهٔ روزها نمایش داده می‌شوند.", size = 11, color = Accent)
         }
-        // The share button faces the ticks, at the left edge (the end in RTL)
-        if (ready) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            // With large text the second tick moves to the next line instead of being cut
-            FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                val fromGradebook = date in graded
-                ExamTick(if (fromGradebook) "جلسهٔ آزمون (دفتر نمره)" else "جلسهٔ آزمون",
-                    fromGradebook || date in marked, enabled = !fromGradebook) {
-                    setExamDay(context, school, className, date, date !in marked)
-                    changes++
-                }
-                ExamTick("همهٔ آزمون‌ها", examsOnly) { examsOnly = !examsOnly }
-            }
-            if (ready && students.isNotEmpty()) Box {
+        // A marked session with no exam in the gradebook yet
+        val canRecord = ready && !examsOnly && students.isNotEmpty() && date in marked && date !in graded
+        val share: @Composable () -> Unit = {
+            if (students.isNotEmpty()) Box {
                 ShareButton {
                     shareScores(context, listOf("حضور و غیاب", "${shortSchool(school)}/ $className", shownDate),
                         "نام و نام خانوادگی",
@@ -214,16 +277,42 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, openRost
                 }
             }
         }
+        // The share button faces the ticks, at the left edge (the end in RTL)
+        if (ready) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            // With large text the second tick moves to the next line instead of being cut
+            FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                val fromGradebook = date in graded
+                ExamTick(if (fromGradebook) "جلسهٔ آزمون (دفتر نمره)" else "جلسهٔ آزمون",
+                    fromGradebook || date in marked, enabled = !fromGradebook) {
+                    setExamDay(context, school, className, date, date !in marked)
+                    changes++
+                }
+                ExamTick("همهٔ آزمون‌ها", examsOnly) { examsOnly = !examsOnly }
+            }
+            if (!canRecord) share()
+        }
         val plannedTitle = remember(storeKey, date, changes, history.version) {
             if (ready) examTitle(context, school, className, date) else ""
         }
         if (ready && date in marked && date !in graded && plannedTitle.isNotEmpty())
             T("آزمون: $plannedTitle", Modifier.padding(horizontal = 16.dp), 13, Accent)
-        // A marked session with no exam in the gradebook yet
-        if (ready && !examsOnly && students.isNotEmpty() && date in marked && date !in graded)
-            TextButton({ newExamDate = date }, Modifier.padding(horizontal = 16.dp),
-                contentPadding = PaddingValues(vertical = 8.dp)) {
-                T("ثبت در دفتر نمره", size = 13, color = Accent)
+        // The share button comes down to face this action; the low row keeps it close to the ticks
+        if (canRecord) Row(Modifier.fillMaxWidth().height(32.dp).padding(start = 16.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            T("ثبت در دفتر نمره", Modifier.clickable { newExamDate = date }.padding(vertical = 6.dp), 13, Accent)
+            Spacer(Modifier.weight(1f))
+            share()
+        }
+        if (ready && !examsOnly && students.isNotEmpty())
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(RowFilter.ALL to "همه", RowFilter.ABSENT to "غایب", RowFilter.LATE to "تأخیر",
+                        RowFilter.OFTEN to "پرغیبت", RowFilter.LAST_ABSENT to "غایب جلسهٔ قبل").forEach { (f, label) ->
+                        FilterChip(label, students.count { passes(f, it.code) }, filter == f) { filter = f; picks++ }
+                    }
+                }
+                SortButton(sort) { sort = it; picks++ }
             }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (ready && examsOnly) {
@@ -251,6 +340,8 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, openRost
             } else if (ready && students.isEmpty()) RosterHint(openRoster)
             else if (!ready) Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
                 T("ابتدا مدرسه و کلاس را انتخاب کنید.", color = Accent)
+            } else if (arranged.isEmpty()) Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
+                T("دانش‌آموزی در این فیلتر نیست.", color = Accent)
             } else LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), state = listState) {
                 items(found, key = { it.value.code }) { (i, s) ->
                     val status = day.optString(s.code)
