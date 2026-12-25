@@ -304,15 +304,15 @@ private fun BankForm(old: BankItem?, done: () -> Unit) {
             OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { T("عنوان") }, singleLine = true)
             val thisYear = remember { thisSchoolYear() }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BankChoice("سال تحصیلی", year, (thisYear downTo thisYear - 9).toList(), ::yearName, "سال جاری") {
+                BankChoice("سال تحصیلی", year, (thisYear downTo thisYear - 9).toList(), ::yearName, Modifier.weight(1f), "سال جاری") {
                     year = it ?: thisYear
                 }
-                BankChoice("مدرسه", school.ifEmpty { null }, loadNames(context, "schools"), { it }, "بدون مدرسه") {
+                BankChoice("مدرسه", school.ifEmpty { null }, loadNames(context, "schools"), { it }, Modifier.weight(1f), "بدون مدرسه") {
                     if (school != (it ?: "")) cls = ""
                     school = it ?: ""
                 }
                 BankChoice("کلاس", cls.ifEmpty { null },
-                    if (school.isEmpty()) emptyList() else loadNames(context, "classes:$school"), { it }, "بدون کلاس") {
+                    if (school.isEmpty()) emptyList() else loadNames(context, "classes:$school"), { it }, Modifier.weight(1f), "بدون کلاس") {
                     cls = it ?: ""
                 }
             }
