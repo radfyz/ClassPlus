@@ -8,6 +8,26 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.AbsoluteAlignment
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -42,7 +62,8 @@ private val BUILT_IN = listOf(
     Triple("b_homa", "B Homa", R.font.b_homa),
     Triple("b_titr", "B Titr", R.font.b_titr))
 
-private const val PREVIEW = "فصل اول، صفحهٔ ۱۲ تا ۲۵"
+// One sample for each part: the text, the main title, the column headers
+private val SAMPLES = listOf("فصل اول، صفحهٔ ۱۲ تا ۲۵", "طرح درس سالانهٔ ریاضی", "هفته · صفحات/فصل‌ها · عناوین درس")
 
 private val loaded = HashMap<String, Typeface>()
 
@@ -89,9 +110,9 @@ internal fun typefaceOf(context: Context, id: String): Typeface = loaded.getOrPu
 internal fun outputTypeface(context: Context) = typefaceOf(context, outputFontId(context))
 
 @Composable
-internal fun FontPreview(id: String, modifier: Modifier = Modifier) {
+internal fun FontPreview(id: String, modifier: Modifier = Modifier, sample: String = SAMPLES[0]) {
     val context = LocalContext.current
-    Text(pdfText(PREVIEW), modifier, fontSize = 16.sp, fontFamily = remember(id) { FontFamily(typefaceOf(context, id)) })
+    Text(pdfText(sample), modifier, fontSize = 16.sp, fontFamily = remember(id) { FontFamily(typefaceOf(context, id)) })
 }
 
 // Copies the picked file into the app, so it stays also if the original is removed
@@ -108,6 +129,46 @@ private fun addFont(context: Context, uri: Uri): String? = runCatching {
     loaded.remove(name)
     name
 }.getOrNull()
+
+// A small drawing of the PDF page, right to left, with the chosen part in color
+@Composable
+private fun PartSketch(part: Int, modifier: Modifier = Modifier) {
+    val accent = Accent
+    val plain = Ink.copy(alpha = 0.3f)
+    Canvas(modifier.size(width = 108.dp, height = 84.dp)
+        .semantics { contentDescription = "جای این فونت در صفحهٔ PDF" }) {
+        // Drawn on a 108 x 84 grid
+        val u = size.width / 108f
+        fun box(x: Float, y: Float, w: Float, h: Float, color: Color, fill: Boolean = false) =
+            drawRect(color, Offset(x * u, y * u), Size(w * u, h * u), style = if (fill) Fill else Stroke(u))
+        box(0.5f, 0.5f, 107f, 83f, plain)
+        box(30f, 6f, 48f, 6f, if (part == 1) accent else plain, fill = true)
+        val columns = listOf(88f to 14f, 78f to 10f, 60f to 18f, 40f to 20f, 30f to 10f, 6f to 24f)
+        for (row in 0..5) columns.forEach { (x, w) ->
+            val y = 18f + row * 10f
+            val on = if (row == 0) part == 2 else part == 0
+            box(x, y, w, 10f, plain)
+            box(x + 2f, y + 3.5f, w - 4f, 3f, if (on) accent else plain, fill = true)
+        }
+    }
+}
+
+// A down arrow that moves up and down
+@Composable
+private fun MoreArrow(modifier: Modifier = Modifier) {
+    val move by rememberInfiniteTransition(label = "more").animateFloat(0f, 6f,
+        infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "move")
+    val color = Accent
+    Canvas(modifier.padding(4.dp).size(24.dp, 30.dp)) {
+        // Drawn on a 24 x 30 grid
+        val u = size.width / 24f
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
+            drawLine(color, Offset(x1 * u, (y1 + move) * u), Offset(x2 * u, (y2 + move) * u), 2.5f * u, StrokeCap.Round)
+        line(12f, 3f, 12f, 21f)
+        line(5f, 14f, 12f, 21f)
+        line(19f, 14f, 12f, 21f)
+    }
+}
 
 // The three tabs and the fonts under them; a tap chooses the font. The tabs stay while the list scrolls
 @Composable
@@ -137,16 +198,25 @@ internal fun FontPicker(listModifier: Modifier = Modifier) {
         }
     }
     Column {
-        Row(Modifier.fillMaxWidth()) {
+        // The same look as the page tabs: a rounded bar with the chosen part raised out of it
+        val shape = RoundedCornerShape(12.dp)
+        Row(Modifier.fillMaxWidth().background(HeaderFill, shape).border(1.dp, Line, shape)) {
             listOf("متن", "عنوان اصلی", "سرستون‌ها").forEachIndexed { i, label ->
                 val on = part == i
-                TextButton({ part = i }, Modifier.weight(1f), contentPadding = PaddingValues(2.dp)) {
-                    T(if (on) "● $label" else label, size = 13, color = if (on) Accent else Color.Gray)
+                Box(Modifier.weight(1f).height(44.dp)
+                    .then(if (on) Modifier.background(ButtonFill, shape).border(1.dp, Line, shape) else Modifier)
+                    .clip(shape)
+                    .selectable(on, role = Role.Tab) { part = i },
+                    Alignment.Center) {
+                    T(label, size = 13, color = if (on) Ink else Accent, lines = 1)
                 }
             }
         }
+        PartSketch(part, Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp))
 
-        Column(listModifier.verticalScroll(rememberScrollState())) {
+        val scroll = rememberScrollState()
+        Box {
+        Column(listModifier.verticalScroll(scroll)) {
             if (part != 0) Row(Modifier.fillMaxWidth().clickable { choose("") }.padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                 RadioDot(chosen == "") { choose("") }
@@ -158,7 +228,7 @@ internal fun FontPicker(listModifier: Modifier = Modifier) {
                     RadioDot(chosen == id) { choose(id) }
                     Column(Modifier.weight(1f)) {
                         T(fontName(id), size = 12, color = Accent)
-                        FontPreview(id)
+                        FontPreview(id, sample = SAMPLES[part])
                     }
                     if (id in added) TrashButton {
                         File(fontFolder(context), id).delete()
@@ -170,6 +240,9 @@ internal fun FontPicker(listModifier: Modifier = Modifier) {
                 }
             }
             TextButton({ pick.launch(arrayOf("*/*")) }) { T("＋ افزودن فونت از گوشی", size = 13) }
+        }
+        // Shown while there is more of the list below
+        if (scroll.value < scroll.maxValue) MoreArrow(Modifier.align(AbsoluteAlignment.BottomLeft))
         }
     }
 }

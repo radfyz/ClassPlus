@@ -633,7 +633,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                 Column {
                     // Only a part of the screen's height, so the two buttons below stay in view
                     val height = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
-                    FontPicker(Modifier.heightIn(max = (height * 0.34f).dp))
+                    FontPicker(Modifier.heightIn(max = (height * 0.28f).dp))
                     Spacer(Modifier.height(8.dp))
                     Pill("ذخیره در گوشی / کارت حافظه", Modifier.fillMaxWidth()) {
                         pdf = null
