@@ -410,7 +410,9 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                                     TableCell(Modifier.width(48.dp)) { T("هفته", size = 11) }
                                     TableCell(Modifier.weight(1f)) { T("صفحات/فصل‌ها", size = 11) }
                                     TableCell(Modifier.weight(1.2f)) { T("عناوین درس", size = 11) }
-                                    Spacer(Modifier.width(36.dp))
+                                    // The tick column is left out while writing, so the column line
+                                    // falls exactly between the two boxes
+                                    if (!typing) Spacer(Modifier.width(36.dp))
                                 }
                                 WEEKS.forEachIndexed { w, week ->
                                     Row(Modifier.border(0.5.dp, Line).height(IntrinsicSize.Min)) {
@@ -454,7 +456,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                                                             T(item?.title?.ifBlank { null } ?: "…", size = 11, color = ink)
                                                         }
                                                     }
-                                                    tickBox()
+                                                    if (!typing) tickBox()
                                                 }
                                             }
                                         }

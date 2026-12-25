@@ -20,8 +20,8 @@ android {
         //   MINOR: new features that keep everything working as before
         //   PATCH: bug fixes only
         // versionCode must always go up; it is MAJOR*10000 + MINOR*100 + PATCH (1.3.0 -> 10300).
-        versionCode = 25100
-        versionName = "2.51.0"
+        versionCode = 25101
+        versionName = "2.51.1"
     }
 
     // The same key on every build, so a new version installs over the old one
