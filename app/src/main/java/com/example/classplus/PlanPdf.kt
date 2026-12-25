@@ -7,7 +7,6 @@ import android.graphics.pdf.PdfDocument
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
-import androidx.core.content.res.ResourcesCompat
 import java.io.File
 
 // Whether a box has so much text that the PDF has to print it very small. Same row and column sizes as below
@@ -16,7 +15,7 @@ internal fun tinyInPdf(context: Context, plan: Plan, pages: String, title: Strin
     val row = (822f - 66f - 22f - if (examsOnly) 30f else 0f) /
         ((MONTHS.size - if (examsOnly) 1 else 0) * 2 * plan.perWeek)
     val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = ResourcesCompat.getFont(context, R.font.vazirmatn_text)
+        typeface = outputTypeface(context)
         textSize = 5.5f
     }
     return listOf(pages to 100, title to 110).any { (value, width) ->
@@ -31,7 +30,7 @@ internal fun makePlanPdf(context: Context, plan: Plan): File {
     val page = document.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
     val canvas = page.canvas
     val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = ResourcesCompat.getFont(context, R.font.vazirmatn_text)
+        typeface = outputTypeface(context)
         color = Color.BLACK
     }
     val fill = Paint()

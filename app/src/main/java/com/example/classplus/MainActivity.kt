@@ -536,6 +536,8 @@ private fun SettingsDialog(close: () -> Unit) {
     if (photoList) ExamPhotosDialog { photoList = false }
     var lock by remember { mutableStateOf(false) }
     if (lock) LockDialog { lock = false }
+    var fonts by remember { mutableStateOf(false) }
+    if (fonts) FontsDialog { fonts = false }
     AlertDialog(
         onDismissRequest = close,
         title = { T("تنظیمات", size = 17) },
@@ -569,6 +571,7 @@ private fun SettingsDialog(close: () -> Unit) {
                     }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp), 0.5.dp, SoftLine)
+                TextButton({ fonts = true }, contentPadding = PaddingValues(vertical = 8.dp)) { T("فونت‌های خروجی") }
                 TextButton({ lock = true }, contentPadding = PaddingValues(vertical = 8.dp)) { T("ورود با رمز") }
                 TextButton({ photoList = true }, contentPadding = PaddingValues(vertical = 8.dp)) { T("حذف عکس‌های یک آزمون") }
                 TextButton({ look = true }, contentPadding = PaddingValues(vertical = 8.dp)) {

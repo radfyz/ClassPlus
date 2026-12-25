@@ -497,7 +497,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
             }
         }
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill(if (daily) "PDF سالانه" else "خروجی PDF", Modifier.weight(1f), enabled = plan != null) { pdf = plan }
+            Pill(if (daily) "PDF سالانه" else "خروجی PDF", Modifier.weight(1f), enabled = plan != null, padding = PaddingValues(horizontal = 4.dp)) { pdf = plan }
             if (!daily) Pill("اندازهٔ متن", Modifier.weight(1f), enabled = plan != null, padding = PaddingValues(horizontal = 4.dp)) { sizing = true }
             Pill("بستن", Modifier.weight(1f), onClick = close)
         }
@@ -625,12 +625,20 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
         },
         confirmButton = { CancelButton { sizing = false } }
     )
+    var fonts by remember { mutableStateOf(false) }
+    if (fonts) FontsDialog { fonts = false }
     pdf?.let { chosen ->
-        AlertDialog(
+        // The font list opens in place of this window, which comes back after it
+        if (!fonts) AlertDialog(
             onDismissRequest = { pdf = null },
             title = { T("خروجی PDF", size = 17) },
             text = {
                 Column {
+                    val font = outputFontId(context)
+                    Column(Modifier.fillMaxWidth().clickable { fonts = true }.padding(vertical = 8.dp)) {
+                        T("فونت: ${fontName(font)} ▼", size = 13, color = Accent)
+                        FontPreview(font)
+                    }
                     Pill("ذخیره در گوشی / کارت حافظه", Modifier.fillMaxWidth()) {
                         pdf = null
                         pdfId = chosen.id
@@ -779,33 +787,39 @@ private fun InlineRow(item: PlanItem, titleFirst: Boolean,
         // Only a note; typing goes on
         if (tooLong(pages, title)) T("متن طولانی است و در PDF ریز چاپ می‌شود.",
             Modifier.fillMaxWidth().wrapContentWidth(), size = 11, color = Accent)
+        // The same two shares as the boxes above, so the buttons are exactly as wide as the title box
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.clickable { exam = !exam; store() }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                TickBox(exam)
-                Spacer(Modifier.width(6.dp))
-                T("آزمون", size = 12)
-            }
-            // While the offered box is still empty, the jump button takes the place of the exercises button
-            val offer = skip != null && !more && !exam && title.isBlank() && pages.isBlank() &&
+            // The jump button is offered only while the box is still empty
+            val offer = skip != null && !exam && title.isBlank() && pages.isBlank() &&
                 solved.isBlank() && item.daily.isEmpty()
-            if (!offer) TextButton({ more = !more }) { T(if (more) "تمرین‌ها ▲" else "تمرین‌ها ▼", size = 12, color = Ink) }
-            Spacer(Modifier.weight(1f))
-            if (remove != null) TrashButton(onClick = remove)
-            if (offer && skip != null) Button(skip, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD13B3B), contentColor = Color.White)) {
-                T("از دی رد شو!", size = 12, color = Color.White)
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.clickable { exam = !exam; store() }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TickBox(exam)
+                    Spacer(Modifier.width(6.dp))
+                    T("آزمون", size = 12)
+                }
+                TextButton({ more = !more }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                    T(if (more) "تمرین‌ها ▲" else "تمرین‌ها ▼", size = 12, color = Ink)
+                }
             }
-            NextButton { forward() }
+            Row(Modifier.weight(1.2f).padding(horizontal = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                if (offer && skip != null) Button(skip, Modifier.weight(0.6f), contentPadding = PaddingValues(horizontal = 2.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD13B3B), contentColor = Color.White)) {
+                    T("از دی رد شو!", size = 12, color = Color.White, lines = 1)
+                }
+                // Without the jump button its place holds the trash, so the next button never changes size
+                else Box(Modifier.weight(0.6f), Alignment.CenterEnd) { if (remove != null) TrashButton(onClick = remove) }
+                Button({ forward() }, Modifier.weight(0.4f), contentPadding = PaddingValues(horizontal = 2.dp),
+                        colors = solidButtonColors()) {
+                    T("بعدی", size = 12, color = if (Look.light) Color.White else Color.Black, lines = 1)
+                }
+            }
         }
         if (more) Field(solved, { solved = it; store() }, Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             ImeAction.Done, "مثال‌ها، فعالیت‌ها و تمرین‌ها")
     }
 }
-
-@Composable
-private fun NextButton(onClick: () -> Unit) =
-    Button(onClick, Modifier.padding(horizontal = 6.dp), colors = solidButtonColors()) {
-        T("بعدی", size = 12, color = if (Look.light) Color.White else Color.Black)
-    }
 
 // A sheet with a pencil over its corner, in the color of the button text
 @Composable
