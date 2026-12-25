@@ -587,7 +587,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
             text = {
                 Column {
                     // The system window lists internal storage, the SD card and other places
-                    Pill("ذخیره در گوشی / کارت حافظه", Modifier.fillMaxWidth()) {
+                    Pill("ذخیره در گوشی/کارت حافظه", Modifier.fillMaxWidth()) {
                         sample = null
                         saving = sessions
                         saveSample.launch("lesson-plan-$sessions-sessions.xlsx")
@@ -640,10 +640,11 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                         pdf = null
                         pdfId = chosen.id
                         savePdf.launch("lesson-plan.pdf")
-                    }, Modifier.fillMaxWidth().height(48.dp), colors = solidButtonColors()) {
+                    }, Modifier.fillMaxWidth().height(48.dp), colors = solidButtonColors(),
+                        contentPadding = PaddingValues(horizontal = 8.dp)) {
                         SaveIcon()
                         Spacer(Modifier.width(8.dp))
-                        T("ذخیره در گوشی / کارت حافظه")
+                        T("ذخیره در گوشی/کارت حافظه")
                     }
                     Spacer(Modifier.height(8.dp))
                     Button({

@@ -20,7 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
-import androidx.compose.ui.AbsoluteAlignment
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
@@ -42,8 +43,10 @@ import java.io.File
 
 // The fonts the PDF can be written with: the ones that come with the app, and the person's own files
 private val BUILT_IN = listOf(
-    Triple("vazir", "وزیرمتن", R.font.vazirmatn_text),
+    Triple("vazir", "Vazirmatn", R.font.vazirmatn_text),
     Triple("b_nazanin", "B Nazanin", R.font.b_nazanin),
+    Triple("b_titr", "B Titr", R.font.b_titr),
+    Triple("b_homa", "B Homa", R.font.b_homa),
     Triple("b_mitra", "B Mitra", R.font.b_mitra),
     Triple("b_lotus", "B Lotus", R.font.b_lotus),
     Triple("b_zar", "B Zar", R.font.b_zar),
@@ -53,9 +56,7 @@ private val BUILT_IN = listOf(
     Triple("b_roya", "B Roya", R.font.b_roya),
     Triple("b_roya_bold", "B Roya Bold", R.font.b_roya_bold),
     Triple("b_koodak", "B Koodak", R.font.b_koodak),
-    Triple("b_yekan", "B Yekan", R.font.b_yekan),
-    Triple("b_homa", "B Homa", R.font.b_homa),
-    Triple("b_titr", "B Titr", R.font.b_titr))
+    Triple("b_yekan", "B Yekan", R.font.b_yekan))
 
 // One sample for each part: the text, the main title, the column headers
 private val SAMPLES = listOf("فصل اول، صفحهٔ ۱۲ تا ۲۵", "طرح درس سالانهٔ ریاضی", "هفته · صفحات/فصل‌ها · عناوین درس")
@@ -148,9 +149,9 @@ private fun PartSketch(part: Int, modifier: Modifier = Modifier) {
     }
 }
 
-// A down arrow that moves up and down
+// Says there is more below: the list fades out at its foot, with a moving chevron in the middle
 @Composable
-private fun MoreArrow(modifier: Modifier = Modifier) {
+private fun MoreBelow(modifier: Modifier = Modifier) {
     // Counted from the frame clock, so it also moves on a phone whose animations are turned off,
     // where Compose's own animations stand still
     var move by remember { mutableStateOf(0f) }
@@ -162,14 +163,18 @@ private fun MoreArrow(modifier: Modifier = Modifier) {
         }
     }
     val color = Accent
-    Canvas(modifier.padding(4.dp).size(24.dp, 30.dp)) {
-        // Drawn on a 24 x 30 grid
-        val u = size.width / 24f
-        fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
-            drawLine(color, Offset(x1 * u, (y1 + move) * u), Offset(x2 * u, (y2 + move) * u), 2.5f * u, StrokeCap.Round)
-        line(12f, 3f, 12f, 21f)
-        line(5f, 14f, 12f, 21f)
-        line(19f, 14f, 12f, 21f)
+    val back = AlertDialogDefaults.containerColor
+    // Drawn over the list; touches go through to it
+    Box(modifier.fillMaxWidth().height(52.dp).background(Brush.verticalGradient(listOf(back.copy(alpha = 0f), back))),
+            Alignment.BottomCenter) {
+        Canvas(Modifier.size(28.dp, 20.dp)) {
+            // Drawn on a 28 x 20 grid
+            val u = size.width / 28f
+            fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
+                drawLine(color, Offset(x1 * u, (y1 + move) * u), Offset(x2 * u, (y2 + move) * u), 3f * u, StrokeCap.Round)
+            line(5f, 3f, 14f, 11f)
+            line(14f, 11f, 23f, 3f)
+        }
     }
 }
 
@@ -245,7 +250,7 @@ internal fun FontPicker(listModifier: Modifier = Modifier) {
             TextButton({ pick.launch(arrayOf("*/*")) }) { T("＋ افزودن فونت از گوشی", size = 13) }
         }
         // Shown while there is more of the list below
-        if (scroll.value < scroll.maxValue) MoreArrow(Modifier.align(AbsoluteAlignment.BottomLeft))
+        if (scroll.value < scroll.maxValue) MoreBelow(Modifier.align(Alignment.BottomCenter))
         }
     }
 }
