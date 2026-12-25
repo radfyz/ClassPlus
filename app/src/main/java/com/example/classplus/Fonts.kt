@@ -20,11 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.foundation.Canvas
@@ -156,8 +151,16 @@ private fun PartSketch(part: Int, modifier: Modifier = Modifier) {
 // A down arrow that moves up and down
 @Composable
 private fun MoreArrow(modifier: Modifier = Modifier) {
-    val move by rememberInfiniteTransition(label = "more").animateFloat(0f, 6f,
-        infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "move")
+    // Counted from the frame clock, so it also moves on a phone whose animations are turned off,
+    // where Compose's own animations stand still
+    var move by remember { mutableStateOf(0f) }
+    LaunchedEffect(Unit) {
+        while (true) withFrameNanos { time ->
+            // Down and back up in 1.2 seconds
+            val phase = (time / 1_000_000L % 1200L) / 600f
+            move = 6f * if (phase < 1f) phase else 2f - phase
+        }
+    }
     val color = Accent
     Canvas(modifier.padding(4.dp).size(24.dp, 30.dp)) {
         // Drawn on a 24 x 30 grid

@@ -635,19 +635,29 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                     val height = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
                     FontPicker(Modifier.heightIn(max = (height * 0.28f).dp))
                     Spacer(Modifier.height(8.dp))
-                    Pill("ذخیره در گوشی / کارت حافظه", Modifier.fillMaxWidth()) {
+                    // The main action, so it is the solid one
+                    Button({
                         pdf = null
                         pdfId = chosen.id
                         savePdf.launch("lesson-plan.pdf")
+                    }, Modifier.fillMaxWidth().height(48.dp), colors = solidButtonColors()) {
+                        SaveIcon()
+                        Spacer(Modifier.width(8.dp))
+                        T("ذخیره در گوشی / کارت حافظه")
                     }
                     Spacer(Modifier.height(8.dp))
-                    Pill("اشتراک‌گذاری", Modifier.fillMaxWidth()) {
+                    Button({
                         pdf = null
                         sendFile(context, makePlanPdf(context, chosen), "application/pdf", "اشتراک‌گذاری طرح درس")
+                    }, Modifier.fillMaxWidth().height(48.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = ButtonFill, contentColor = Ink)) {
+                        ShareIcon()
+                        Spacer(Modifier.width(8.dp))
+                        T("اشتراک‌گذاری")
                     }
                 }
             },
-            confirmButton = { CancelButton { pdf = null } }
+            confirmButton = { TextButton({ pdf = null }) { T("تأیید") } }
         )
     }
     if (helping) AlertDialog(
@@ -846,6 +856,38 @@ private fun WriteIcon() {
         }
         drawPath(sheet, color, style = line)
         drawPath(pencil, color, style = line)
+    }
+}
+
+// A floppy disk, drawn on a 20 x 20 grid
+@Composable
+private fun SaveIcon() {
+    val color = androidx.compose.material3.LocalContentColor.current
+    androidx.compose.foundation.Canvas(Modifier.size(20.dp)) {
+        val u = size.width / 20f
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) = drawLine(color,
+            androidx.compose.ui.geometry.Offset(x1 * u, y1 * u), androidx.compose.ui.geometry.Offset(x2 * u, y2 * u),
+            1.8f * u, androidx.compose.ui.graphics.StrokeCap.Round)
+        // The body with its cut corner
+        line(3f, 3f, 14f, 3f); line(14f, 3f, 17f, 6f); line(17f, 6f, 17f, 17f); line(17f, 17f, 3f, 17f); line(3f, 17f, 3f, 3f)
+        // The shutter and the label
+        line(7f, 3f, 7f, 7f); line(7f, 7f, 13f, 7f); line(13f, 7f, 13f, 3f)
+        line(6f, 17f, 6f, 11f); line(6f, 11f, 14f, 11f); line(14f, 11f, 14f, 17f)
+    }
+}
+
+// Three joined dots
+@Composable
+private fun ShareIcon() {
+    val color = androidx.compose.material3.LocalContentColor.current
+    androidx.compose.foundation.Canvas(Modifier.size(20.dp)) {
+        val u = size.width / 20f
+        val left = androidx.compose.ui.geometry.Offset(5f * u, 10f * u)
+        val top = androidx.compose.ui.geometry.Offset(15f * u, 4.5f * u)
+        val bottom = androidx.compose.ui.geometry.Offset(15f * u, 15.5f * u)
+        drawLine(color, left, top, 1.8f * u)
+        drawLine(color, left, bottom, 1.8f * u)
+        listOf(left, top, bottom).forEach { drawCircle(color, 2.8f * u, it) }
     }
 }
 
