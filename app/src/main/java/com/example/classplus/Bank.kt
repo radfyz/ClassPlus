@@ -102,7 +102,7 @@ private fun entries(c: Context): List<BankRow> {
 
 private fun thisSchoolYear(): Int {
     val c = Calendar.getInstance(ULocale("fa_IR@calendar=persian"))
-    return schoolYear(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1)
+    return schoolYear(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
 }
 
 private fun yearName(year: Int) = "${faNumber(shownYear(year))} تا ${faNumber(shownYear(year) + 1)}"

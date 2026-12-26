@@ -79,7 +79,7 @@ internal fun ProgressScreen(heading: String, subject: String, all: List<Exam>, s
             // Sits right above the trend column, centred on it
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 Box(Modifier.width(unit * 0.8f), Alignment.Center) {
-                    ThemedShareButton { dark ->
+                    ThemedShareButton { dark, svg ->
                         shareProgress(context,
                             listOf(heading, "پیشرفت" + if (subject.isEmpty()) "" else "/ $subject", "نمره‌ها از ۲۰"),
                             exams.map { it.title.ifEmpty { showDate(it.date) } },

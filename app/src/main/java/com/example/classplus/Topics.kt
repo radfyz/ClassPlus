@@ -68,7 +68,8 @@ private fun commitLog(c: Context, school: String, className: String, date: Strin
     fun mine() = loadLogs(c).filter { it.school == school && it.className == className && it.year == yearOfDate(date) }
     val before = mine().find { it.date == date }?.topics?.map { it.title } ?: emptyList()
     saveLog(c, school, className, date, topics)
-    tickPlan(c, school, className, before, topics.map { it.title }, mine().map { log -> log.topics.map { it.title } })
+    tickPlan(c, school, className, before, topics.map { it.title }, mine().map { log -> log.topics.map { it.title } },
+        yearOfDate(date))
 }
 
 // Records follow a renamed class or school (from == null means every class of the school).
@@ -124,7 +125,9 @@ private fun planSuggestions(plan: Plan, done: Set<Long>, saved: List<String>, da
     val byDate = parseDate(date)?.let { time ->
         val c = Calendar.getInstance(ULocale("fa_IR@calendar=persian")).apply { this.time = time }
         val month = (c.get(Calendar.MONTH) + 6) % 12 // Mehr is 0
-        val first = slot(month, minOf((c.get(Calendar.DAY_OF_MONTH) - 1) / 7, 3), 0)
+        val week = minOf((c.get(Calendar.DAY_OF_MONTH) - 1) / 7, 3)
+        // Month 11 is Shahrivar, whose rows come before Mehr
+        val first = if (month == 11 && !earlyWeeks(yearOfDate(date)).isEmpty()) earlyId(week, 0) else slot(month, week, 0)
         val thisWeek = items.filter { it.id >= first && it.id < first + 10 }
         thisWeek.getOrNull(minOf(earlier, thisWeek.lastIndex))
             ?: items.firstOrNull { it.id >= first } ?: items.last()
@@ -185,9 +188,9 @@ internal fun TopicsDialog(school: String, className: String, date: String, class
     val known = remember { logs.asReversed().flatMap { it.topics }.map { it.title }.filter { it.isNotBlank() }.distinct() }
 
     val suggestions = remember {
-        planOf(context, school, className)?.let { plan ->
+        planOf(context, school, className)?.withEarly(context, yearOfDate(date))?.let { plan ->
             val week = weekOf(date)
-            planSuggestions(plan, planDone(context, school, className), saved.map { it.title }, date, mine.count { it.date < date && weekOf(it.date) == week })
+            planSuggestions(plan, planDone(context, school, className, yearOfDate(date)), saved.map { it.title }, date, mine.count { it.date < date && weekOf(it.date) == week })
         } ?: emptyList()
     }
 

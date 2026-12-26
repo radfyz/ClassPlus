@@ -102,11 +102,12 @@ private fun SubjectButton(year: Int, school: String, className: String, changed:
     }
 }
 
-fun schoolYear(year: Int, month: Int) = if (month >= 6) year else year - 1
+fun schoolYear(year: Int, month: Int, day: Int) = if (month * 100 + day >= YearStart.of(year)) year else year - 1
 
 private fun currentSchoolYear(): Int {
     val c = android.icu.util.Calendar.getInstance(ULocale("fa_IR@calendar=persian"))
-    return schoolYear(c.get(android.icu.util.Calendar.YEAR), c.get(android.icu.util.Calendar.MONTH) + 1)
+    return schoolYear(c.get(android.icu.util.Calendar.YEAR), c.get(android.icu.util.Calendar.MONTH) + 1,
+        c.get(android.icu.util.Calendar.DAY_OF_MONTH))
 }
 
 private fun prefs(c: Context) = store(c)
@@ -176,6 +177,7 @@ fun renameInWeeks(c: Context, school: String, from: String, to: String?) {
             if (to == null) {
                 week.remove(it)
                 week.remove("s" + it.drop(1))
+                week.remove("a" + it.drop(1))
             } else week.put(it, to)
         }
         saveWeek(c, key, week)
@@ -195,11 +197,41 @@ fun moveSchoolSchedules(c: Context, from: String, to: String?) {
 }
 
 // Weekdays (Saturday = 0) on which the class has a lesson in that year's timetable
-fun classWeekdays(c: Context, year: Int, school: String, className: String): Set<Int> {
+fun classDays(c: Context, year: Int, school: String, className: String): ClassDays {
     val week = loadWeek(c, weekKey(year, school))
-    return Days.indices.filter { day ->
-        (0 until periodCount(week, day)).any { week.optString("c${day}_$it") == className }
-    }.toSet()
+    val weekly = mutableSetOf<Int>()
+    val alternate = mutableListOf<Pair<Int, String>>()
+    Days.indices.forEach { day ->
+        (0 until periodCount(week, day)).filter { week.optString("c${day}_$it") == className }.forEach {
+            val turns = week.optString("a${day}_$it")
+            if (turns.isEmpty()) weekly.add(day) else alternate.add(day to turns)
+        }
+    }
+    return ClassDays(weekly, alternate)
+}
+
+private fun alternateKeys(week: JSONObject, className: String) = week.keys().asSequence().toList()
+    .filter { it.startsWith("a") && week.optString("c" + it.drop(1)) == className }
+
+// Whether the turns are shifted in the week of `date`; null when the class has no every-other-week period
+fun turnShifted(c: Context, year: Int, school: String, className: String, date: String): Boolean? {
+    val week = loadWeek(c, weekKey(year, school))
+    val keys = alternateKeys(week, className)
+    if (keys.isEmpty()) return null
+    return keys.any { key -> week.optString(key).split(',').drop(1).any { weekNumber(it) == weekNumber(date) } }
+}
+
+// Shifts the turns from the week of `date` on, or takes that shift back
+fun shiftTurns(c: Context, year: Int, school: String, className: String, date: String) {
+    val shifted = turnShifted(c, year, school, className, date) ?: return
+    val key = weekKey(year, school)
+    val week = loadWeek(c, key)
+    alternateKeys(week, className).forEach { name ->
+        val parts = week.optString(name).split(',')
+        val others = parts.drop(1).filter { weekNumber(it) != weekNumber(date) }
+        week.put(name, (listOf(parts[0]) + others + if (shifted) emptyList() else listOf(date)).joinToString(","))
+    }
+    saveWeek(c, key, week)
 }
 
 data class Lesson(val school: String, val className: String, val id: String)
@@ -218,6 +250,8 @@ fun currentLesson(c: Context): Lesson? {
         loadBells(c, bellKey(year, school)).take(periodCount(week, day)).forEachIndexed { i, (start, end) ->
             val className = week.optString("c${day}_$i")
             if (className.isEmpty()) return@forEachIndexed
+            val turns = week.optString("a${day}_$i")
+            if (turns.isNotEmpty() && !alternateHeld(turns, todayDate())) return@forEachIndexed
             val lesson = Lesson(school, className, "$date/$school/$i")
             if (minute >= start && minute < end) return lesson
             if (minute < start && start - minute <= EARLY_MINUTES && start < nextStart) {
@@ -250,9 +284,9 @@ fun Schedule(drafts: MutableMap<String, ClassList>, history: History, close: () 
         val label = "سال تحصیلی ${shownYear(year)} تا ${shownYear(year) + 1}"
         val ready = if (allSchools) selection.schools.isNotEmpty() else selection.school.isNotEmpty()
         val share: @Composable () -> Unit = {
-            if (ready) ThemedShareButton { dark ->
+            if (ready) ThemedShareButton { dark, svg ->
                 shareWeek(context, year, if (allSchools) selection.schools else listOf(selection.school), allSchools, dark,
-                    schoolFirst, schoolOnly)
+                    schoolFirst, schoolOnly, svg)
             }
         }
         // One row for both views, so the arrows stand at the same places
@@ -323,7 +357,7 @@ internal fun shortSchool(school: String) = school.removePrefix("دبیرستان
 
 // One school's timetable, or every school's in one table, as a picture
 private fun shareWeek(context: Context, year: Int, schools: List<String>, all: Boolean, dark: Boolean,
-                      schoolFirst: Boolean, schoolOnly: Boolean) {
+                      schoolFirst: Boolean, schoolOnly: Boolean, svg: Boolean) {
     val weeks = schools.map { it to loadWeek(context, weekKey(year, it)) }
     val columns = weeks.maxOfOrNull { (_, week) -> Days.indices.maxOf { periodCount(week, it) } } ?: DEFAULT_PERIODS
     val days = shownDays(weeks)
@@ -337,7 +371,8 @@ private fun shareWeek(context: Context, year: Int, schools: List<String>, all: B
                         .map { (text, small) -> CellLine(text, small) }
                     else listOfNotNull(
                         CellLine(className, false),
-                        if (subject.isEmpty()) null else CellLine(subject, true))
+                        if (subject.isEmpty()) null else CellLine(subject, true),
+                        if (week.optString("a${day}_$i").isEmpty()) null else CellLine("یک‌درمیان", true))
                 }
             }
         }
@@ -356,7 +391,7 @@ private fun shareWeek(context: Context, year: Int, schools: List<String>, all: B
     shareTimetable(context,
         listOf("برنامهٔ هفتگی/ " + if (all) "همهٔ مدارس" else shortSchool(schools.first()),
             "سال تحصیلی ${faNumber(shownYear(year))} تا ${faNumber(shownYear(year) + 1)}"),
-        days.map { Days[it] }, cells, dark, shadeEmpty = all, fills = fills, legend = legend)
+        days.map { Days[it] }, cells, dark, shadeEmpty = all, fills = fills, legend = legend, svg = svg)
 }
 
 // The same table holding every school's lessons, for viewing only
@@ -473,16 +508,20 @@ private fun Timetable(year: Int, school: String, schools: List<String>, bellsOpe
         val s = "s${day}_${old - 1}"
         val className = week.optString(c)
         val own = week.optString(s)
+        val a = "a${day}_${old - 1}"
+        val turns = week.optString(a)
         fun apply(k: String, classes: List<String>, restore: Boolean): Boolean {
             val w = loadWeek(context, k)
             if (periodCount(w, day) != if (restore) old - 1 else old) return false
             w.put("n$day", if (restore) old else old - 1)
             w.remove(c)
             w.remove(s)
+            w.remove(a)
             // A class deleted in the meantime is not brought back
             if (restore && className in classes) {
                 w.put(c, className)
                 if (own.isNotEmpty()) w.put(s, own)
+                if (turns.isNotEmpty()) w.put(a, turns)
             }
             saveWeek(context, k, w)
             return true
@@ -494,7 +533,7 @@ private fun Timetable(year: Int, school: String, schools: List<String>, bellsOpe
 
     // Adds or removes an extra day with all it holds; undo brings both back
     fun setDay(day: Int, on: Boolean) {
-        val keys = listOf("d$day", "n$day") + (0 until MAX_PERIODS).flatMap { listOf("c${day}_$it", "s${day}_$it") }
+        val keys = listOf("d$day", "n$day") + (0 until MAX_PERIODS).flatMap { listOf("c${day}_$it", "s${day}_$it", "a${day}_$it") }
         val before = keys.associateWith { week.opt(it) }
         val after: Map<String, Any?> = keys.associateWith { if (on && it == "d$day") true else null }
         fun write(k: String, values: Map<String, Any?>, classes: List<String>) {
@@ -555,6 +594,7 @@ private fun Timetable(year: Int, school: String, schools: List<String>, bellsOpe
                                     // An empty line here would push the faded lines below the middle
                                     if (className.isNotEmpty()) T(className, size = 11)
                                     if (subject.isNotEmpty()) T(subject, size = 9, color = Accent)
+                                    if (week.optString("a${day}_$i").isNotEmpty()) T("یک‌درمیان", size = 8, color = Accent)
                                     // An empty period shows, faded, who already has this time
                                     if (className.isEmpty()) clashes.firstOrNull()?.let { busy ->
                                         Column(Modifier.alpha(0.4f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -576,7 +616,10 @@ private fun Timetable(year: Int, school: String, schools: List<String>, bellsOpe
             Pill("افزودن ${Days[day]}", Modifier.fillMaxWidth().padding(top = 12.dp)) { setDay(day, true) }
         }
         if (canCopy) Pill("کپی برنامه و ساعت‌های سال قبل", Modifier.fillMaxWidth().padding(top = 12.dp)) {
-            saveWeek(context, key, loadWeek(context, previous))
+            // The first dates of every-other-week periods belong to last year, so they are not copied
+            val copied = loadWeek(context, previous)
+            copied.keys().asSequence().toList().filter { it.startsWith("a") }.forEach { copied.remove(it) }
+            saveWeek(context, key, copied)
             saveBells(context, bellKey(year, school), loadBells(context, bellKey(year - 1, school)))
             copySubjects(context, year, school, classes)
             changes++
@@ -603,6 +646,14 @@ private fun Timetable(year: Int, school: String, schools: List<String>, bellsOpe
     picking?.let { (day, i) ->
         var chosen by remember(day, i) { mutableStateOf(week.optString("c${day}_$i")) }
         var own by remember(day, i) { mutableStateOf(week.optString("s${day}_$i")) }
+        val savedTurns = week.optString("a${day}_$i")
+        var first by remember(day, i) { mutableStateOf(savedTurns.substringBefore(',')) }
+        var dating by remember(day, i) { mutableStateOf(false) }
+        if (dating) ExamDatePicker(first, { dating = false }, title = "اولین جلسه") {
+            if (weekdayOf(it) == day) { first = it; dating = false }
+            else android.widget.Toast.makeText(context, "تاریخی از روز ${Days[day]} انتخاب کنید.",
+                android.widget.Toast.LENGTH_SHORT).show()
+        }
         AlertDialog(
             onDismissRequest = { picking = null },
             title = { T("${Days[day]}، زنگ ${i + 1}", size = 17) },
@@ -617,20 +668,35 @@ private fun Timetable(year: Int, school: String, schools: List<String>, bellsOpe
                     }
                     // Always shown, so the dialog keeps its height
                     Field("درس این زنگ (اختیاری)", own, chosen.isNotEmpty()) { own = it }
+                    Option("یک‌درمیان (دو هفته یک‌بار)", first.isNotEmpty(), enabled = chosen.isNotEmpty()) { on ->
+                        // The coming date of this weekday, until another is chosen
+                        first = if (!on) "" else {
+                            val c = Calendar.getInstance()
+                            while (c.get(Calendar.DAY_OF_WEEK) % 7 != day) c.add(Calendar.DAY_OF_YEAR, 1)
+                            storedDate(c.time)
+                        }
+                    }
+                    if (first.isNotEmpty()) TextButton({ dating = true }, Modifier.fillMaxWidth()) {
+                        T("اولین جلسه: ${showDate(first)}", size = 13, color = Accent)
+                    }
                 }
             },
             confirmButton = {
                 SaveButton {
                     val c = "c${day}_$i"
                     val l = "s${day}_$i"
-                    val old = week.optString(c) to week.optString(l)
-                    val new = chosen to if (chosen.isEmpty()) "" else own.trim()
+                    val t = "a${day}_$i"
+                    val old = Triple(week.optString(c), week.optString(l), week.optString(t))
+                    // An unchanged first date keeps its shifts
+                    val turns = if (chosen.isEmpty()) "" else if (first == old.third.substringBefore(',')) old.third else first
+                    val new = Triple(chosen, if (chosen.isEmpty()) "" else own.trim(), turns)
                     // Writes the period only if it still holds what is being replaced
-                    fun write(from: Pair<String, String>, to: Pair<String, String>): Boolean {
+                    fun write(from: Triple<String, String, String>, to: Triple<String, String, String>): Boolean {
                         val w = loadWeek(context, key)
-                        if (w.optString(c) to w.optString(l) != from) return false
-                        if (to.first.isEmpty()) w.remove(c) else w.put(c, to.first)
-                        if (to.second.isEmpty()) w.remove(l) else w.put(l, to.second)
+                        if (Triple(w.optString(c), w.optString(l), w.optString(t)) != from) return false
+                        listOf(c to to.first, l to to.second, t to to.third).forEach { (name, value) ->
+                            if (value.isEmpty()) w.remove(name) else w.put(name, value)
+                        }
                         saveWeek(context, key, w)
                         return true
                     }

@@ -28,7 +28,7 @@ private fun palette(dark: Boolean) =
 // Draws the whole score list as one picture (right to left) and opens Android's share sheet.
 // Each row is a student (name or national code, as nameHeader says) and the score as shown.
 fun shareScores(context: Context, titles: List<String>, nameHeader: String, rows: List<Pair<String, String>>, dark: Boolean,
-                valueHeader: String = "نمره", chooser: String = "اشتراک‌گذاری نمره‌ها") {
+                valueHeader: String = "نمره", chooser: String = "اشتراک‌گذاری نمره‌ها", svg: Boolean = false) {
     val colors = palette(dark)
     val width = 1080
     val margin = 40f
@@ -36,8 +36,7 @@ fun shareScores(context: Context, titles: List<String>, nameHeader: String, rows
     val row = 72f
     val top = margin + titles.size * line + 24f
     val height = (top + (rows.size + 1) * row + margin).toInt()
-    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565)
-    val canvas = Canvas(bitmap)
+    val canvas = Sheet(width, height, svg)
     canvas.drawColor(colors.page)
     val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = ResourcesCompat.getFont(context, R.font.vazirmatn_text)
@@ -77,13 +76,14 @@ fun shareScores(context: Context, titles: List<String>, nameHeader: String, rows
     for (x in listOf(left, nameStart, numberStart, right)) canvas.drawLine(x, top, x, bottom, rule)
     canvas.endTable(table, rule)
 
-    send(context, bitmap, "scores.png", chooser)
+    canvas.send(context, "scores", chooser)
 }
 
 // The progress table right to left: number, name, the exams oldest first, then the trend.
 // Each row holds the name, one score per exam and the trend mark.
 internal fun shareProgress(context: Context, titles: List<String>, exams: List<String>,
-                           rows: List<Triple<String, List<String>, String>>, dark: Boolean) {
+                           rows: List<Triple<String, List<String>, String>>, dark: Boolean,
+                           svg: Boolean) {
     val colors = palette(dark)
     val margin = 40f
     val line = 64f
@@ -94,8 +94,7 @@ internal fun shareProgress(context: Context, titles: List<String>, exams: List<S
     val extra = (width - 2 * margin - widths.sum()) / maxOf(exams.size, 1)
     val top = margin + titles.size * line + 24f
     val bottom = top + (rows.size + 1) * row
-    val bitmap = Bitmap.createBitmap(width.toInt(), (bottom + margin).toInt(), Bitmap.Config.RGB_565)
-    val canvas = Canvas(bitmap)
+    val canvas = Sheet(width.toInt(), (bottom + margin).toInt(), svg)
     canvas.drawColor(colors.page)
     val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = ResourcesCompat.getFont(context, R.font.vazirmatn_text)
@@ -138,7 +137,7 @@ internal fun shareProgress(context: Context, titles: List<String>, exams: List<S
     canvas.drawLine(edges.last(), bottom, edges.first(), bottom, rule)
     edges.forEach { canvas.drawLine(it, top, it, bottom, rule) }
     canvas.endTable(table, rule)
-    send(context, bitmap, "progress.png", "اشتراک‌گذاری پیشرفت")
+    canvas.send(context, "progress", "اشتراک‌گذاری پیشرفت")
 }
 
 // One day of a shared month
@@ -146,7 +145,8 @@ internal class SharedDay(val number: String, val isClass: Boolean, val exam: Boo
 
 // Draws a month of the class calendar right to left, Saturday on the right, with the meaning of
 // the colors under it. Absences and the pace against the plan stay private and are left out.
-internal fun shareCalendar(context: Context, titles: List<String>, blanks: Int, days: List<SharedDay>, dark: Boolean) {
+internal fun shareCalendar(context: Context, titles: List<String>, blanks: Int, days: List<SharedDay>, dark: Boolean,
+                           svg: Boolean) {
     val colors = palette(dark)
     val width = 1080
     val margin = 40f
@@ -156,8 +156,7 @@ internal fun shareCalendar(context: Context, titles: List<String>, blanks: Int, 
     val top = margin + titles.size * line + 24f
     val weeks = (blanks + days.size + 6) / 7
     val bottom = top + line + weeks * row
-    val bitmap = Bitmap.createBitmap(width, (bottom + 2 * line + margin).toInt(), Bitmap.Config.RGB_565)
-    val canvas = Canvas(bitmap)
+    val canvas = Sheet(width, (bottom + 2 * line + margin).toInt(), svg)
     canvas.drawColor(colors.page)
     val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = ResourcesCompat.getFont(context, R.font.vazirmatn_text)
@@ -195,7 +194,9 @@ internal fun shareCalendar(context: Context, titles: List<String>, blanks: Int, 
             fill.color = yellow
             canvas.drawRoundRect(box, 22f, 22f, fill)
         }
-        write(day.number, box.centerX(), box.centerY(), 36f, if (day.exam) Color.BLACK else colors.ink)
+        // Fridays are faint, as on the screen
+        val ink = if (day.exam) Color.BLACK else if (at % 7 == 6) colors.ink and 0x00FFFFFF or 0x59000000 else colors.ink
+        write(day.number, box.centerX(), box.centerY(), 36f, ink)
     }
 
     // The legend, from the right
@@ -211,7 +212,7 @@ internal fun shareCalendar(context: Context, titles: List<String>, blanks: Int, 
         right -= 40f + wide + 60f
     }
 
-    send(context, bitmap, "calendar.png", "اشتراک‌گذاری تقویم")
+    canvas.send(context, "calendar", "اشتراک‌گذاری تقویم")
 }
 
 // One lesson written inside a timetable cell
@@ -221,7 +222,7 @@ internal class CellLine(val text: String, val soft: Boolean)
 // cells[day][period] holds the lines of that cell, empty when there is no lesson.
 internal fun shareTimetable(context: Context, titles: List<String>, days: List<String>,
                             cells: List<List<List<CellLine>>>, dark: Boolean, shadeEmpty: Boolean = false,
-                            fills: Map<Pair<Int, Int>, Int> = emptyMap(), legend: List<Pair<Int, String>> = emptyList()) {
+                            fills: Map<Pair<Int, Int>, Int> = emptyMap(), legend: List<Pair<Int, String>> = emptyList(), svg: Boolean = false) {
     val colors = palette(dark)
     val columns = cells.maxOf { it.size }
     val margin = 40f
@@ -235,8 +236,7 @@ internal fun shareTimetable(context: Context, titles: List<String>, days: List<S
     val heights = cells.map { day -> maxOf(120f, (day.maxOfOrNull { it.size } ?: 0) * textLine + 28f) }
     val bottom = top + header + heights.sum()
     val legendHeight = if (legend.isEmpty()) 0f else 24f + legend.size * line
-    val bitmap = Bitmap.createBitmap(width, (bottom + legendHeight + margin).toInt(), Bitmap.Config.RGB_565)
-    val canvas = Canvas(bitmap)
+    val canvas = Sheet(width, (bottom + legendHeight + margin).toInt(), svg)
     canvas.drawColor(colors.page)
     val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = ResourcesCompat.getFont(context, R.font.vazirmatn_text)
@@ -300,7 +300,7 @@ internal fun shareTimetable(context: Context, titles: List<String>, days: List<S
         write(label, right - 64f, middle, width - 2 * margin - 64f, 32f)
     }
 
-    send(context, bitmap, "schedule.png", "اشتراک‌گذاری برنامه")
+    canvas.send(context, "schedule", "اشتراک‌گذاری برنامه")
 }
 
 private const val ROUNDS = 20000
@@ -350,7 +350,7 @@ internal fun shareGradePage(context: Context, titles: List<String>, rows: List<T
 }
 
 // Tables in the pictures have the same rounded corners as in the app (12 dp, about 36 px here)
-private const val CORNER = 36f
+internal const val CORNER = 36f
 
 internal fun Canvas.startTable(area: android.graphics.RectF, corner: Float = CORNER) {
     save()
@@ -360,14 +360,6 @@ internal fun Canvas.startTable(area: android.graphics.RectF, corner: Float = COR
 internal fun Canvas.endTable(area: android.graphics.RectF, rule: Paint, corner: Float = CORNER) {
     restore()
     drawRoundRect(area, corner, corner, Paint(rule).apply { style = Paint.Style.STROKE; isAntiAlias = true })
-}
-
-private fun send(context: Context, bitmap: Bitmap, name: String, chooser: String) {
-    val folder = File(context.cacheDir, "share").apply { mkdirs() }
-    val file = File(folder, name)
-    file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    bitmap.recycle()
-    sendFile(context, file, "image/png", chooser)
 }
 
 internal fun sendFile(context: Context, file: File, mime: String, chooser: String) {

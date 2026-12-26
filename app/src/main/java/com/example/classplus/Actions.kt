@@ -3,6 +3,7 @@ package com.example.classplus
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.Alignment
@@ -214,20 +215,30 @@ internal fun RadioDot(selected: Boolean, onClick: () -> Unit) = Box(
     }
 }
 
-// The share mark; a tap asks whether the picture should be dark or light
+// The share mark; a tap asks whether the picture should be dark or light, and a PNG or an SVG
 @Composable
 internal fun ThemedShareButton(allowed: () -> Boolean = { true }, web: (() -> Unit)? = null,
-                              share: (dark: Boolean) -> Unit) {
+                              share: (dark: Boolean, svg: Boolean) -> Unit) {
     var asking by remember { mutableStateOf(false) }
+    var svg by remember { mutableStateOf(false) }
     ShareButton { if (allowed()) asking = true }
     if (asking) AlertDialog(
         onDismissRequest = { asking = false },
         title = { T("اشتراک‌گذاری تصویر", size = 17) },
         text = {
             Column {
-                Pill("تیره", Modifier.fillMaxWidth()) { asking = false; share(true) }
+                // SVG needs Android 8
+                if (android.os.Build.VERSION.SDK_INT >= 26) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(20.dp)) {
+                    listOf(false to "تصویر (PNG)", true to "وکتور (SVG)").forEach { (value, label) ->
+                        Row(Modifier.clickable { svg = value }, verticalAlignment = Alignment.CenterVertically) {
+                            RadioDot(svg == value) { svg = value }
+                            T(label, size = 13)
+                        }
+                    }
+                }
+                Pill("تیره", Modifier.fillMaxWidth()) { asking = false; share(true, svg) }
                 Spacer(Modifier.height(8.dp))
-                Pill("روشن", Modifier.fillMaxWidth()) { asking = false; share(false) }
+                Pill("روشن", Modifier.fillMaxWidth()) { asking = false; share(false, svg) }
                 if (web != null) {
                     Spacer(Modifier.height(8.dp))
                     Pill("صفحه وب برای دانش‌آموزان", Modifier.fillMaxWidth()) { asking = false; web() }

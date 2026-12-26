@@ -134,6 +134,7 @@ class MainActivity : ComponentActivity() {
         migrateSettings(this)
         migrateSubjects(this)
         CalendarChoice.load(this)
+        YearStart.load(this)
         AppLock.start(this)
         Look.paintWindow(this, PageBg)
         setContent {
@@ -287,11 +288,11 @@ private fun PageTabs(page: String, open: (String) -> Unit) {
     Box(Modifier.fillMaxWidth().padding(top = 8.dp), Alignment.Center) {
         Row(Modifier.background(HeaderFill, shape).border(1.dp, outline, shape)) {
             listOf("schedule" to "برنامهٔ هفتگی", "calendar" to "تقویم درسی", "plan" to "طرح درس", "roster" to "لیست کلاسی",
-                "attendance" to "حضور و غیاب", "bank" to "بانک سوال", "grades" to "دفتر نمره").forEach { (id, title) ->
+                "attendance" to "حضور و غیاب", "barem" to "بارم‌بندی", "bank" to "بانک سوال", "grades" to "دفتر نمره").forEach { (id, title) ->
                 val selected = page == id
                 val tint = if (selected) Ink else Accent
                 Box(
-                    Modifier.size(width = 48.dp, height = 44.dp)
+                    Modifier.size(width = 44.dp, height = 44.dp)
                         .then(if (selected) Modifier.background(ButtonFill, shape).border(1.dp, outline, shape) else Modifier)
                         .clip(shape)
                         .selectable(selected, role = Role.Tab) { if (!selected) open(id) }
@@ -306,6 +307,7 @@ private fun PageTabs(page: String, open: (String) -> Unit) {
                         "roster" -> ListIcon(tint)
                         "grades" -> GradeIcon(tint)
                         "bank" -> BankIcon(tint)
+                        "barem" -> BaremIcon(tint)
                         else -> GridIcon(true, tint)
                     }
                 }
@@ -326,6 +328,8 @@ fun App(resumes: Int) {
     // The page to go back to when the class list was opened from a link
     var rosterBack by remember { mutableStateOf("") }
     fun leaveRoster() { page = rosterBack; rosterBack = "" }
+    // In a new school year, last year's lesson plans are copied to the archive
+    LaunchedEffect(Unit) { runCatching { archiveLastYear(context) } }
     // The exam or student to show when the gradebook is opened from the recent list
     var target by remember { mutableStateOf<Recent?>(null) }
     // Unsaved edits of each class stay here while the app is running
@@ -382,6 +386,7 @@ fun App(resumes: Int) {
                         "plan" -> LessonPlan(drafts, history, { switchTo("calendar") }) { page = "" }
                         "calendar" -> ClassCalendar(drafts, history, { switchTo("plan") }, { switchTo("attendance") }) { page = "" }
                         "bank" -> QuestionBank { page = "" }
+                        "barem" -> Barem { page = "" }
                     "roster" -> Roster(drafts, history) { leaveRoster() }
                         "grades" -> Gradebook(drafts, history, { rosterBack = "grades"; page = "roster" },
                             target, { target = null }) { page = "" }
@@ -417,6 +422,10 @@ fun App(resumes: Int) {
             NavigationDrawerItem(
                 icon = { GridIcon(true) }, label = { T("حضور و غیاب") }, selected = false,
                 onClick = { page = "attendance" }
+            )
+            NavigationDrawerItem(
+                icon = { BaremIcon() }, label = { T("بارم‌بندی") }, selected = false,
+                onClick = { page = "barem" }
             )
             NavigationDrawerItem(
                 icon = { BankIcon() }, label = { T("بانک سوال") }, selected = false,
@@ -468,7 +477,20 @@ fun App(resumes: Int) {
                     "جمع بارم: برای کپی، روی آن نگه دارید.",
                     "آمار: آیکون نمودار کنار هر آزمون.",
                     "پیشرفت: برگهٔ «دانش‌آموزان»، سپس نام دانش‌آموز.",
-                    "لیست کلاسی: برای حذف دانش‌آموز، در حالت ویرایش، شمارهٔ ردیف را نگه دارید."), bullets = true) { help = false }
+                    "لیست کلاسی: برای حذف دانش‌آموز، در حالت ویرایش، شمارهٔ ردیف را نگه دارید."), bullets = true, section = "شروع سال تحصیلی" to listOf(
+                    "در تنظیمات، اول سال را با فلش‌ها انتخاب کنید، بعد تاریخ شروع را از ۱ شهریور تا ۱۵ مهر تعیین کنید.",
+                    "پیش‌فرض همهٔ سال‌ها اول مهر است و تغییر هر سال فقط روی همان سال اثر دارد.",
+                    "تاریخ را پیش از شروع کلاس‌ها تنظیم کنید. اگر بعداً عوضش کنید، جلسه‌های ثبت‌شده به سال دیگری منتقل می‌شوند، ولی تیک‌های طرح درس همراهشان جابه‌جا نمی‌شوند.",
+                    "با شروع از شهریور، جدول «شهریور» پیش از مهر فقط برای همان سال اضافه می‌شود. می‌توانید مرور پایه را در آن بنویسید؛ برای خانهٔ خالی، درس طبق پیشرفت کلاس پیشنهاد می‌شود. هنگام خروجی PDF طرح، می‌توانید انتخاب کنید که این جدول هم باشد یا نه.",
+                    "زنگ دو هفته یک‌بار: در برنامهٔ هفتگی روی زنگ بزنید، «یک‌درمیان» و اولین جلسه را انتخاب کنید. برای جابه‌جا کردن نوبت (مثلاً بعد از تعطیلی)، در تقویم درسی روزی از همان هفته را انتخاب کنید."), more = "آرشیو طرح درس" to listOf(
+                    "دکمهٔ «آرشیو طرح درس» بالای صفحهٔ طرح درس است و دو بخش دارد: «سال‌ها» و «کنار گذاشته‌ها».",
+                    "سال‌ها: در سال تحصیلی جدید، طرح درس و تیک‌های سال قبلِ کلاس‌هایی که تیک داشته‌اند خودکار بایگانی می‌شود. با «بایگانی همین حالا» از همهٔ کلاس‌ها نسخهٔ امسال گرفته می‌شود و نسخهٔ قبلیِ همین سال جایگزین می‌شود.",
+                    "کنار گذاشته‌ها: هیچ طرحی خودکار به این بخش نمی‌رود. طرح را از فهرست طرح‌ها انتخاب کنید و آیکون آرشیو کنار آن را بزنید.",
+                    "کلاس‌هایی که از طرح کنار گذاشته استفاده می‌کردند، موقتاً بدون طرح می‌شوند. با «برگرداندن»، طرح و اتصال کلاس‌ها برمی‌گردد و تیک‌ها هم سر جایشان‌اند.",
+                    "آیکون سطل طرح را حذف می‌کند و به آرشیو نمی‌برد.",
+                    "برای هر نسخه: مشاهده، خروجی PDF و اکسل، «کپی برای امسال» و حذف. فهرست را با سال و نام درس محدود کنید.",
+                    "فایل اکسل دوباره قابل بارگذاری است؛ تیک‌ها و جدول شهریور هنگام بارگذاری منتقل نمی‌شوند.",
+                    "طرح‌های روزانه در آرشیو می‌مانند، ولی در PDF و اکسل آرشیو نمی‌آیند.")) { help = false }
                 if (about) InfoDialog("دربارهٔ برنامه", listOf("ClassPlus",
                     "نسخه: " + context.packageManager.getPackageInfo(context.packageName, 0).versionName)) { about = false }
                 Box {
@@ -501,17 +523,26 @@ fun App(resumes: Int) {
 }
 
 @Composable
-private fun InfoDialog(title: String, lines: List<String>, bullets: Boolean = false, close: () -> Unit) = AlertDialog(
+private fun InfoDialog(title: String, lines: List<String>, bullets: Boolean = false,
+                       section: Pair<String, List<String>>? = null, more: Pair<String, List<String>>? = null,
+                       close: () -> Unit) = AlertDialog(
     onDismissRequest = close,
     title = { T(title, size = 17) },
     text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            lines.forEach {
+            @Composable
+            fun line(text: String) =
                 // A wrapped line starts under the text, not under the bullet
                 Row(Modifier.padding(vertical = 4.dp)) {
                     if (bullets) T("•", Modifier.padding(end = 8.dp), color = Accent)
-                    T(it, Modifier.weight(1f))
+                    T(text, Modifier.weight(1f))
                 }
+            lines.forEach { line(it) }
+            // A part of its own, under a heading
+            listOfNotNull(section, more).forEach { (heading, items) ->
+                HorizontalDivider(Modifier.padding(vertical = 8.dp), 0.5.dp, SoftLine)
+                T(heading, color = Accent)
+                items.forEach { line(it) }
             }
         }
     },
@@ -578,6 +609,8 @@ private fun SettingsDialog(close: () -> Unit) {
                         T(label)
                     }
                 }
+                HorizontalDivider(Modifier.padding(vertical = 8.dp), 0.5.dp, SoftLine)
+                YearStartSetting()
                 HorizontalDivider(Modifier.padding(vertical = 8.dp), 0.5.dp, SoftLine)
                 T("درجهٔ لرزش", size = 13, color = Accent)
                 val control = remember { Buzzer.hasStrengthControl(context) }

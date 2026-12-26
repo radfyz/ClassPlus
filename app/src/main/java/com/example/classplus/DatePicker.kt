@@ -20,7 +20,9 @@ private fun persianDigits(s: String) = s.map { if (it in '0'..'9') '۰' + (it - 
 
 // The chosen calendar as a dialog. It takes and returns stored dates.
 @Composable
-internal fun ExamDatePicker(selected: String, dismiss: () -> Unit, pick: (String) -> Unit) {
+internal fun ExamDatePicker(selected: String, dismiss: () -> Unit, closedFriday: Boolean = false,
+                            title: String = "تاریخ آزمون",
+                            pick: (String) -> Unit) {
     val months = if (CalendarChoice.gregorian) GregorianMonths else Months
     fun parts(time: java.util.Date) = shownCalendar().apply { this.time = time }
         .run { Triple(get(Calendar.YEAR), get(Calendar.MONTH), get(Calendar.DAY_OF_MONTH)) }
@@ -36,7 +38,7 @@ internal fun ExamDatePicker(selected: String, dismiss: () -> Unit, pick: (String
 
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { T("تاریخ آزمون", size = 17) },
+        title = { T(title, size = 17) },
         text = {
             Column {
                 // In RTL the first button is on the right: previous month
@@ -59,11 +61,12 @@ internal fun ExamDatePicker(selected: String, dismiss: () -> Unit, pick: (String
                                 val date = Triple(year, month, day)
                                 Box(Modifier.fillMaxSize()
                                     .background(if (date == start) ButtonFill else Color.Transparent)
-                                    .clickable {
+                                    .clickable(enabled = !(closedFriday && column == 6)) {
                                         pick(storedDate(shownCalendar().apply { clear(); set(year, month, day, 12, 0) }.time))
                                     }, Alignment.Center) {
                                     T(persianDigits("$day"), size = 13,
-                                        color = if (date == start) Ink else if (date == today) Accent else Color.Unspecified)
+                                        color = if (closedFriday && column == 6) Ink.copy(alpha = 0.35f)
+                                            else if (date == start) Ink else if (date == today) Accent else Color.Unspecified)
                                 }
                             }
                         }

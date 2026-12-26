@@ -25,7 +25,7 @@ internal fun tinyInPdf(context: Context, plan: Plan, pages: String, title: Strin
 }
 
 // The yearly plan as the school's form: one A4 page, weeks 1 and 2 (then 3 and 4) side by side
-internal fun makePlanPdf(context: Context, plan: Plan, school: String): File {
+internal fun makePlanPdf(context: Context, plan: Plan, school: String, early: IntRange = IntRange.EMPTY): File {
     val document = PdfDocument()
     val page = document.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
     val canvas = page.canvas
@@ -85,29 +85,30 @@ internal fun makePlanPdf(context: Context, plan: Plan, school: String): File {
     // An exam-only last month takes one short band, so the other months get taller rows
     val examsOnly = !plan.khordad && plan.items.none { it.id / 100 == MONTHS.lastIndex.toLong() }
     val band = 30f
+    // Shahrivar takes only the rows of two weeks that the school year reaches
+    val earlyPairs = if (early.isEmpty()) IntRange.EMPTY else early.first / 2..1
     val row = (822f - top - 22f - if (examsOnly) band else 0f) /
-        ((MONTHS.size - if (examsOnly) 1 else 0) * 2 * plan.perWeek)
+        (((MONTHS.size - if (examsOnly) 1 else 0) * 2 + earlyPairs.count()) * plan.perWeek)
     var y = top + 22f
-    MONTHS.forEachIndexed { m, month ->
-        if (examsOnly && m == MONTHS.lastIndex) {
-            cell(520f, y, 55f, band, month, 11f, grey, 1.2f)
-            cell(20f, y, 500f, band, "آزمون‌های پایان سال", 11f, Color.YELLOW, 1.2f)
-            y += band
-            return@forEachIndexed
-        }
-        val monthHeight = row * plan.perWeek * 2
+    // One month of the form; a week that is not part of the school year stays blank
+    fun monthRows(month: String, pairs: IntRange, used: (Int) -> Boolean, id: (Int, Int) -> Long) {
+        val monthHeight = row * plan.perWeek * pairs.count()
         cell(520f, y, 55f, monthHeight, month, 11f, grey, 1.2f)
-        for (pair in 0..1) {
+        for (pair in pairs) {
             var right = 520f
             for (half in 0..1) {
                 val w = pair * 2 + half
                 right -= widths[0]
-                cell(right, y, widths[0], row * plan.perWeek, WEEKS[w], 10f)
-                for (n in 0 until plan.perWeek) {
-                    val item = items[slot(m, w, n)]
+                cell(right, y, widths[0], row * plan.perWeek, if (used(w)) WEEKS[w] else "", 10f)
+                // A week with one session of two has one tall box
+                val count = plan.sessions(w)
+                val h = row * plan.perWeek / count
+                for (n in 0 until count) {
+                    val item = items[id(w, n)]
                     val back = if (item?.exam == true) Color.YELLOW else Color.WHITE
-                    cell(right - widths[1], y + n * row, widths[1], row, item?.pages?.ifBlank { null } ?: "..........", back = back)
-                    cell(right - widths[1] - widths[2], y + n * row, widths[2], row, item?.title ?: "..........", back = back)
+                    val dots = if (used(w)) ".........." else ""
+                    cell(right - widths[1], y + n * h, widths[1], h, item?.pages?.ifBlank { null } ?: dots, back = back)
+                    cell(right - widths[1] - widths[2], y + n * h, widths[2], h, item?.title ?: dots, back = back)
                 }
                 right -= widths[1] + widths[2]
             }
@@ -115,6 +116,14 @@ internal fun makePlanPdf(context: Context, plan: Plan, school: String): File {
         }
         line.strokeWidth = 1.6f
         canvas.drawLine(20f, y, 575f, y, line)
+    }
+    if (!early.isEmpty()) monthRows("شهریور", earlyPairs, { it in early }, ::earlyId)
+    MONTHS.forEachIndexed { m, month ->
+        if (examsOnly && m == MONTHS.lastIndex) {
+            cell(520f, y, 55f, band, month, 11f, grey, 1.2f)
+            cell(20f, y, 500f, band, "آزمون‌های پایان سال", 11f, Color.YELLOW, 1.2f)
+            y += band
+        } else monthRows(month, 0..1, { true }) { w, n -> slot(m, w, n) }
     }
 
     line.strokeWidth = 1.2f

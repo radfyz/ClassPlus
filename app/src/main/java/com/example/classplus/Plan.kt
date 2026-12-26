@@ -60,7 +60,11 @@ import org.json.JSONObject
 data class PlanItem(val id: Long, val title: String, val pages: String, val solved: String, val exam: Boolean = false,
                     val daily: Map<String, String> = emptyMap())
 data class Plan(val id: Long, val name: String, val items: List<PlanItem>, val perWeek: Int = 2,
-                val khordad: Boolean = false)
+                val khordad: Boolean = false,
+                // 0: the same every week; 1 or 2: one and two sessions in turn, starting with that many
+                val alt: Int = 0) {
+    fun sessions(week: Int) = if (alt == 0) perWeek else if (week % 2 == 0) alt else 3 - alt
+}
 
 internal val MONTHS = listOf("مهر", "آبان", "آذر", "دی", "بهمن", "اسفند", "فروردین", "اردیبهشت", "خرداد")
 internal const val MAX_SESSIONS = 4
@@ -75,32 +79,38 @@ internal val WEEKS = listOf("اول", "دوم", "سوم", "چهارم")
 private val ExamYellow = Color(0xFFFFEB3B)
 internal fun slot(month: Int, week: Int, session: Int) = (month * 100 + week * 10 + session + 1).toLong()
 
+// A negative number is the form of one and two sessions in turn
+private fun sampleAsset(n: Int) = if (n > 0) "plan-$n.xlsx" else "plan-alt${-n}.xlsx"
+
 fun planOfKey(school: String, className: String) = "planOf:$school\u001F$className"
 fun planDoneKey(school: String, className: String) = "planDone:$school\u001F$className"
 
-fun loadPlans(c: Context): List<Plan> {
-    val a = JSONArray(store(c).getString("plans", "[]"))
-    return List(a.length()) { i ->
-        val p = a.getJSONObject(i)
-        val items = p.getJSONArray("items")
-        Plan(p.getLong("id"), p.getString("name"), List(items.length()) { j ->
-            val o = items.getJSONObject(j)
-            // Plans of version 1.36 were plain lists: they fill the table in order
-            val id = o.getLong("id").let { if (it < 10000) it else slot(j / 8, j / 2 % 4, j % 2) }
-            PlanItem(id, o.getString("t"), o.getString("p"), o.getString("s"), o.optBoolean("e"),
-                o.optJSONObject("d")?.let { d -> d.keys().asSequence().associateWith { d.getString(it) } } ?: emptyMap())
-        }, p.optInt("w", 2), p.optBoolean("k"))
-    }
+fun planFromJson(p: JSONObject): Plan {
+    val items = p.getJSONArray("items")
+    return Plan(p.getLong("id"), p.getString("name"), List(items.length()) { j ->
+        val o = items.getJSONObject(j)
+        // Plans of version 1.36 were plain lists: they fill the table in order
+        val id = o.getLong("id").let { if (it < 10000) it else slot(j / 8, j / 2 % 4, j % 2) }
+        PlanItem(id, o.getString("t"), o.getString("p"), o.getString("s"), o.optBoolean("e"),
+            o.optJSONObject("d")?.let { d -> d.keys().asSequence().associateWith { d.getString(it) } } ?: emptyMap())
+    }, p.optInt("w", 2), p.optBoolean("k"), p.optInt("x"))
 }
 
-private fun savePlans(c: Context, plans: List<Plan>) {
+fun planToJson(p: Plan): JSONObject {
+    val items = JSONArray()
+    p.items.forEach { items.put(JSONObject().put("id", it.id).put("t", it.title).put("p", it.pages).put("s", it.solved).put("e", it.exam)
+        .put("d", JSONObject(it.daily))) }
+    return JSONObject().put("id", p.id).put("name", p.name).put("items", items).put("w", p.perWeek).put("k", p.khordad).put("x", p.alt)
+}
+
+fun loadPlans(c: Context): List<Plan> {
+    val a = JSONArray(store(c).getString("plans", "[]"))
+    return List(a.length()) { planFromJson(a.getJSONObject(it)) }
+}
+
+internal fun savePlans(c: Context, plans: List<Plan>) {
     val a = JSONArray()
-    plans.forEach { p ->
-        val items = JSONArray()
-        p.items.forEach { items.put(JSONObject().put("id", it.id).put("t", it.title).put("p", it.pages).put("s", it.solved).put("e", it.exam)
-            .put("d", JSONObject(it.daily))) }
-        a.put(JSONObject().put("id", p.id).put("name", p.name).put("items", items).put("w", p.perWeek).put("k", p.khordad))
-    }
+    plans.forEach { a.put(planToJson(it)) }
     store(c).edit().putString("plans", a.toString()).apply()
 }
 
@@ -109,26 +119,40 @@ fun planOf(c: Context, school: String, className: String): Plan? {
     return loadPlans(c).find { it.id.toString() == id }
 }
 
-fun planDone(c: Context, school: String, className: String): Set<Long> {
-    val a = JSONArray(store(c).getString(planDoneKey(school, className), "[]"))
+// Ticks are kept per school year, so a class of the same name starts the next year clean:
+// {"1405": [ids]}. The plain list of earlier versions is taken as this year's and rewritten once.
+private fun allDone(c: Context, school: String, className: String): org.json.JSONObject {
+    val key = planDoneKey(school, className)
+    val saved = store(c).getString(key, null) ?: return org.json.JSONObject()
+    if (!saved.startsWith("[")) return org.json.JSONObject(saved)
+    val all = org.json.JSONObject().put(yearOfDate(todayDate()).toString(), JSONArray(saved))
+    store(c).edit().putString(key, all.toString()).apply()
+    return all
+}
+
+fun planDone(c: Context, school: String, className: String, year: Int = yearOfDate(todayDate())): Set<Long> {
+    val a = allDone(c, school, className).optJSONArray(year.toString()) ?: return emptySet()
     return List(a.length()) { a.getLong(it) }.toSet()
 }
 
-fun setPlanDone(c: Context, school: String, className: String, done: Set<Long>) =
-    store(c).edit().putString(planDoneKey(school, className), JSONArray(done.toList()).toString()).apply()
+fun setPlanDone(c: Context, school: String, className: String, done: Set<Long>,
+                year: Int = yearOfDate(todayDate())) {
+    val all = allDone(c, school, className).put(year.toString(), JSONArray(done.toList()))
+    store(c).edit().putString(planDoneKey(school, className), all.toString()).apply()
+}
 
 // Keeps the plan's ticks in step with one saved session. `before` and `after` are its titles
 // before and after saving; `recorded` has the titles of every session of this school year.
 // A lesson repeated in several slots gets one tick per session. Ticks set by hand count too,
 // so they are never doubled.
 fun tickPlan(c: Context, school: String, className: String,
-             before: List<String>, after: List<String>, recorded: List<List<String>>) {
-    val plan = planOf(c, school, className) ?: return
+             before: List<String>, after: List<String>, recorded: List<List<String>>, year: Int) {
+    val plan = planOf(c, school, className)?.withEarly(c, year) ?: return
     fun names(titles: List<String>) = titles.map { normalizeName(it) }.filter { it.isNotEmpty() }.toSet()
     val old = names(before)
     val new = names(after)
     val sessions = recorded.map { names(it) }
-    var done = planDone(c, school, className)
+    var done = planDone(c, school, className, year)
     val items = plan.items.sortedBy { it.id }
     ((new - old) + (old - new)).forEach { name ->
         val same = items.filter { normalizeName(it.title) == name }
@@ -137,7 +161,7 @@ fun tickPlan(c: Context, school: String, className: String,
         if (name in new && ticked < count) same.firstOrNull { it.id !in done }?.let { done = done + it.id }
         if (name !in new && ticked > count) same.lastOrNull { it.id in done }?.let { done = done - it.id }
     }
-    setPlanDone(c, school, className, done)
+    setPlanDone(c, school, className, done, year)
 }
 
 // A box of ready choices that opens in place, shaped like the school and class boxes of the class calendar.
@@ -249,14 +273,17 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
     val ready = school.isNotEmpty() && className.isNotEmpty()
     var changes by remember { mutableStateOf(0) }
     val plans = remember(changes) { loadPlans(context) }
+    val target = remember { planTarget.also { planTarget = null } }
+    // Coming from a day of the calendar, the page shows that day's school year
+    val year = remember { target?.let { calendarDate?.let { d -> yearOfDate(d) } } ?: planPageYear() }
+    val early = earlyWeeks(year)
     val plan = remember(school, className, changes, history.version) {
-        if (ready) planOf(context, school, className) else null
+        if (ready) planOf(context, school, className)?.withEarly(context, year) else null
     }
     val done = remember(school, className, changes, history.version) {
-        if (ready) planDone(context, school, className) else emptySet()
+        if (ready) planDone(context, school, className, year) else emptySet()
     }
     var choosing by remember { mutableStateOf(false) }
-    val target = remember { planTarget.also { planTarget = null } }
     var editing by remember {
         mutableStateOf<PlanItem?>(target?.takeUnless { it.second }?.let { t ->
             plan?.items?.find { it.id == t.first } ?: PlanItem(t.first, "", "", "")
@@ -267,12 +294,18 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
     var removing by remember { mutableStateOf<Long?>(null) }
     var dailyOpen by remember { mutableStateOf(target?.takeIf { it.second }?.first) }
     var deleting by remember { mutableStateOf(false) }
+    var shelving by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<String?>(null) }
     var helping by remember { mutableStateOf(false) }
     var clearingKhordad by remember { mutableStateOf(false) }
 
     fun use(id: Long) { store(context).edit().putString(planOfKey(school, className), id.toString()).apply() }
-    fun update(p: Plan) { savePlans(context, loadPlans(context).map { if (it.id == p.id) p else it }); changes++ }
+    fun update(p: Plan) {
+        saveEarly(context, p, year)
+        val kept = p.copy(items = p.items.filter { it.id > 0 })
+        savePlans(context, loadPlans(context).map { if (it.id == p.id) kept else it })
+        changes++
+    }
     val xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     // Asks whether the sample form is shared or saved; the value is the sessions per week
     var sample by remember { mutableStateOf<Int?>(null) }
@@ -281,7 +314,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
     val saveSample = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(xlsx)) { uri: Uri? ->
         if (uri != null) {
             val saved = runCatching {
-                context.assets.open("plan-$saving.xlsx").use { input ->
+                context.assets.open(sampleAsset(saving)).use { input ->
                     context.contentResolver.openOutputStream(uri)!!.use { input.copyTo(it) }
                 }
             }.isSuccess
@@ -296,10 +329,15 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
     var pdf by remember { mutableStateOf<Plan?>(null) }
     // Only the id is kept while the system window for saving is open, also if the screen is rebuilt
     var pdfId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0L) }
+    // Whether the Shahrivar table goes into the PDF; asked only for a year that has one
+    var pdfEarly by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var askEarly by remember { mutableStateOf(false) }
     val savePdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri: Uri? ->
         if (uri != null) {
             val saved = runCatching {
-                val file = makePlanPdf(context, loadPlans(context).first { it.id == pdfId }, school)
+                val stored = loadPlans(context).first { it.id == pdfId }
+                val file = makePlanPdf(context, if (pdfEarly) stored.withEarly(context, year) else stored, school,
+                    if (pdfEarly) early else IntRange.EMPTY)
                 context.contentResolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
             }.isSuccess
             android.widget.Toast.makeText(context, if (saved) "فایل ذخیره شد." else "فایل ذخیره نشد.",
@@ -307,7 +345,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
         }
     }
     // The name and sessions per week chosen in the dialog, kept while the file picker is open
-    var importing by remember { mutableStateOf("" to 2) }
+    var importing by remember { mutableStateOf(Triple("", 2, 0)) }
     val scope = rememberCoroutineScope()
     val pickExcel = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) scope.launch {
@@ -316,14 +354,18 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                 "فایل خوانده نشد. فایل xlsx با ستون‌های «ماه»، «هفته» و «عناوین درس» انتخاب کنید."
             else if (read.items.isEmpty()) "هیچ جلسه‌ای در فایل پیدا نشد."
             else {
-                val (name, chosen) = importing
-                val sessions = maxOf(chosen, read.items.maxOf { (it.id % 10).toInt() })
-                val p = Plan(System.currentTimeMillis(), name, read.items, sessions,
-                    read.items.any { it.id / 100 == MONTHS.lastIndex.toLong() })
+                val (name, chosen, turns) = importing
+                val items = if (turns == 0) read.items else read.items.filter {
+                    sessionOf(it.id) <= if ((it.id / 10 % 10) % 2 == 0L) turns else 3 - turns
+                }
+                val skipped = read.skipped + read.items.size - items.size
+                val sessions = if (turns != 0) 2 else maxOf(chosen, items.maxOf { (it.id % 10).toInt() })
+                val p = Plan(System.currentTimeMillis(), name, items, sessions,
+                    items.any { it.id / 100 == MONTHS.lastIndex.toLong() }, turns)
                 savePlans(context, loadPlans(context) + p)
                 use(p.id); changes++
-                "${faNumber(read.items.size)} جلسه وارد شد." +
-                    if (read.skipped > 0) " ${faNumber(read.skipped)} سطر جا نگرفت." else ""
+                "${faNumber(items.size)} جلسه وارد شد." +
+                    if (skipped > 0) " ${faNumber(skipped)} سطر جا نگرفت." else ""
             }
             Toast.makeText(context, message, Toast.LENGTH_LONG).show()
         }
@@ -339,6 +381,12 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
 
     Column(Modifier.fillMaxSize()) {
         if (!typing) PageHeader(if (school.isEmpty()) "طرح درس" else "طرح درس/ " + shortSchool(school), selection, history)
+        // At the left corner (the end in RTL); reachable also without a class or a plan
+        var archive by remember { mutableStateOf(false) }
+        if (!typing) Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp), Alignment.CenterEnd) {
+            TextButton({ archive = true }) { T("آرشیو طرح درس", size = 13, color = Accent) }
+        }
+        if (archive) PlanArchive(plan, { changes++ }) { archive = false }
         if (ready && plans.isEmpty()) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
             // Without any plan: a compact solid button with a plus, in the middle
             val back = if (Look.light) Color.White else Color.Black
@@ -373,9 +421,10 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 T(if (current) "✓ ${p.name}" else p.name,
                                     Modifier.weight(1f).clickable { use(p.id); changes++; collapse() }.padding(14.dp))
-                                // The current plan carries its rename and delete icons
+                                // The current plan carries its rename, archive and delete icons
                                 if (current) {
                                     EditButton { collapse(); renaming = p.name }
+                                    ArchiveButton { collapse(); shelving = true }
                                     TrashButton { collapse(); deleting = true }
                                 }
                             }
@@ -417,22 +466,31 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                     ((m + 5) % 12).let { if (it < MONTHS.size) it else 0 }
                 }
                 val bySlot = plan.items.associateBy { it.id }
-                val list = rememberLazyListState(target?.let { (it.first / 100).toInt() } ?: month)
+                val extra = if (early.isEmpty()) 0 else 1
+                fun tableOf(id: Long) = if (id < 0) 0 else (id / 100).toInt() + extra
+                val summer = remember {
+                    SimpleDateFormat("M", ULocale("en_US@calendar=persian")).format(Date()).toInt() <= 6
+                }
+                val list = rememberLazyListState(target?.let { tableOf(it.first) }
+                    ?: if (extra == 1 && summer) 0 else month + extra)
                 val scope = rememberCoroutineScope()
                 // Goes on to the session after this one; after the last one, writing ends
                 fun next(from: Long) {
                     val khordad = plan.khordad || plan.items.any { it.id / 100 == MONTHS.lastIndex.toLong() }
-                    val slots = (0 until if (khordad) MONTHS.size else MONTHS.lastIndex).flatMap { m ->
-                        WEEKS.indices.flatMap { w -> (0 until plan.perWeek).map { slot(m, w, it) } }
+                    val slots = early.flatMap { w -> (0 until plan.sessions(w)).map { earlyId(w, it) } } +
+                        (0 until if (khordad) MONTHS.size else MONTHS.lastIndex).flatMap { m ->
+                        WEEKS.indices.flatMap { w -> (0 until plan.sessions(w)).map { slot(m, w, it) } }
                     }
                     val to = slots.firstOrNull { it > from }
                     openRow = to?.let { it to false }
-                    if (to != null && to / 100 != from / 100) scope.launch { list.scrollToItem((to / 100).toInt()) }
+                    if (to != null && tableOf(to) != tableOf(from)) scope.launch { list.scrollToItem(tableOf(to)) }
                 }
                 LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), state = list) {
-                    items(MONTHS.size) { m ->
+                    items(MONTHS.size + extra) { index ->
+                        // -1 is the Shahrivar table
+                        val m = index - extra
                         Column(Modifier.padding(bottom = 12.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, Line, RoundedCornerShape(12.dp))) {
-                            T(MONTHS[m], Modifier.fillMaxWidth().background(ButtonFill).padding(6.dp).wrapContentWidth(), 17)
+                            T(if (m < 0) "شهریور ${faNumber(shownYear(year))}" else MONTHS[m], Modifier.fillMaxWidth().background(ButtonFill).padding(6.dp).wrapContentWidth(), 17)
                             // The last month is normally only exams; the table comes back if classes are held
                             val last = m == MONTHS.lastIndex
                             val unused = last && plan.items.none { it.id / 100 == m.toLong() }
@@ -448,7 +506,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                                     IconButton({
                                                 update(plan.copy(khordad = true))
                                                 openRow = slot(m, 0, 0) to false
-                                                scope.launch { list.scrollToItem(m) }
+                                                scope.launch { list.scrollToItem(m + extra) }
                                             },
                                             Modifier.align(Alignment.CenterEnd)
                                                 .semantics { contentDescription = "نوشتن جلسه‌های خرداد" },
@@ -465,18 +523,18 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                                     // falls exactly between the two boxes
                                     if (!typing) Spacer(Modifier.width(36.dp))
                                 }
-                                WEEKS.forEachIndexed { w, week ->
+                                WEEKS.withIndex().filter { m >= 0 || it.index in early }.forEach { (w, week) ->
                                     Row(Modifier.border(0.5.dp, Line).height(IntrinsicSize.Min)) {
                                         TableCell(Modifier.width(48.dp).fillMaxHeight()) { T(week, size = 12) }
                                         Column(Modifier.weight(1f)) {
-                                            repeat(plan.perWeek) { n ->
-                                                val id = slot(m, w, n)
+                                            repeat(plan.sessions(w)) { n ->
+                                                val id = if (m < 0) earlyId(w, n) else slot(m, w, n)
                                                 val item = bySlot[id]
                                                 val yellow = item?.exam == true
                                                 val ink = if (yellow) Color.Black else Ink
                                                 val tickBox: @Composable () -> Unit = {
                                                     Box(Modifier.width(36.dp).heightIn(min = 40.dp).clickable(enabled = item != null) {
-                                                        setPlanDone(context, school, className, if (id in done) done - id else done + id)
+                                                        setPlanDone(context, school, className, if (id in done) done - id else done + id, year)
                                                         changes++
                                                     }, Alignment.Center) { if (item != null) TickBox(id in done) }
                                                 }
@@ -484,7 +542,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                                                     InlineRow(item ?: PlanItem(id, "", "", ""), openRow?.second == true,
                                                         save = { new ->
                                                             // Read again: typing is faster than the screen is rebuilt
-                                                            val p = loadPlans(context).find { it.id == plan.id } ?: plan
+                                                            val p = loadPlans(context).find { it.id == plan.id }?.withEarly(context, year) ?: plan
                                                             val others = p.items.filter { it.id != new.id }
                                                             val empty = !new.exam && new.title.isBlank() && new.pages.isBlank() &&
                                                                 new.solved.isBlank() && new.daily.isEmpty()
@@ -500,7 +558,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                                                         size = cellSize + 1,
                                                         tooLong = { pages, title -> tinyInPdf(context, plan, pages, title) },
                                                         // Dey is for the first term exams, so its first box offers to jump to Bahman
-                                                        skip = if (id == slot(3, 0, 0)) ({ next(slot(3, WEEKS.lastIndex, plan.perWeek - 1)) }) else null,
+                                                        skip = if (id == slot(3, 0, 0)) ({ next(slot(3, WEEKS.lastIndex, plan.sessions(WEEKS.lastIndex) - 1)) }) else null,
                                                         close = { openRow = null })
                                                 } else Row(Modifier.height(IntrinsicSize.Min)) {
                                                     Row(Modifier.weight(1f).background(if (yellow) ExamYellow else Color.Transparent)) {
@@ -530,7 +588,10 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
             }
         }
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill(if (daily) "PDF سالانه" else "خروجی PDF", Modifier.weight(1f), enabled = plan != null, padding = PaddingValues(horizontal = 4.dp)) { pdf = plan }
+            Pill(if (daily) "PDF سالانه" else "خروجی PDF", Modifier.weight(1f), enabled = plan != null, padding = PaddingValues(horizontal = 4.dp)) {
+                if (!early.isEmpty()) askEarly = true
+                else { pdfEarly = false; pdf = plan }
+            }
             if (!daily) TextSizeMenu(textSize, plan != null, Modifier.weight(1f)) {
                 textSize = it
                 store(context).edit().putString("planTextSize", it.toString()).apply()
@@ -545,11 +606,12 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
         var grade by remember { mutableStateOf("") }
         var field by remember { mutableStateOf("") }
         var perWeek by remember { mutableStateOf(2) }
+        var alt by remember { mutableStateOf(0) }
         // Only 1 and 2 show at first; each tap on the plus reveals and selects the next number
         var shown by remember { mutableStateOf(2) }
         val name = listOf(subject, grade, field).map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" ")
         fun create(items: List<PlanItem>, sessions: Int, khordad: Boolean = false) {
-            val p = Plan(System.currentTimeMillis(), name, items, sessions, khordad)
+            val p = Plan(System.currentTimeMillis(), name, items, sessions, khordad, alt)
             savePlans(context, loadPlans(context) + p)
             use(p.id); changes++; choosing = false
         }
@@ -565,19 +627,29 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                         T("جلسه در هفته:", size = 13)
                         (1..shown).forEach { n ->
                             // The chosen number has a frame, so it stands out in both themes
-                            TextButton({ perWeek = n; if (n <= 2) shown = 2 },
+                            TextButton({ alt = 0; perWeek = n; if (n <= 2) shown = 2 },
                                 Modifier.weight(1f), contentPadding = PaddingValues(0.dp)) {
                                 // The frame is smaller than the button, and as thin as the frame of the windows
                                 Box(Modifier.size(32.dp)
-                                    .border(1.dp, if (n == perWeek) Ink else Color.Transparent, RoundedCornerShape(8.dp)),
-                                    Alignment.Center) { T(faNumber(n), color = if (n == perWeek) Ink else Color.Gray) }
+                                    .border(1.dp, if (alt == 0 && n == perWeek) Ink else Color.Transparent, RoundedCornerShape(8.dp)),
+                                    Alignment.Center) { T(faNumber(n), color = if (alt == 0 && n == perWeek) Ink else Color.Gray) }
                             }
                         }
                         if (shown < MAX_SESSIONS)
-                            TextButton({ shown++; perWeek = shown }, Modifier.weight(1f), contentPadding = PaddingValues(0.dp)) {
+                            TextButton({ alt = 0; shown++; perWeek = shown }, Modifier.weight(1f), contentPadding = PaddingValues(0.dp)) {
                                 T("＋", color = Ink)
                             }
                     }
+                    // Three hours a week: one period in one week and two in the next
+                    T("۳ ساعت در هفته (یک‌درمیان):", size = 13)
+                    listOf(1 to "هفتهٔ اول تک‌جلسه", 2 to "هفتهٔ اول دوجلسه").forEach { (value, label) ->
+                        Row(Modifier.fillMaxWidth().clickable { alt = value; perWeek = 2; shown = 2 },
+                            verticalAlignment = Alignment.CenterVertically) {
+                            RadioDot(alt == value) { alt = value; perWeek = 2; shown = 2 }
+                            T(label, size = 13)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
                     // The main way in comes first, solid like the button that opens this window
                     Button({ create(emptyList(), perWeek) }, Modifier.fillMaxWidth().height(48.dp),
                         enabled = subject.isNotBlank(),
@@ -590,7 +662,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                     Spacer(Modifier.height(8.dp))
                     // The two Excel buttons are secondary: outline only
                     // Ready-made form with one row per session, for the chosen number of sessions
-                    OutlinedButton({ sample = perWeek
+                    OutlinedButton({ sample = if (alt == 0) perWeek else -alt
                     }, Modifier.fillMaxWidth().height(48.dp),
                         border = androidx.compose.foundation.BorderStroke(0.5.dp, SoftLine),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Ink)) {
@@ -600,7 +672,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                     }
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton({
-                        importing = name to perWeek
+                        importing = Triple(name, perWeek, alt)
                         choosing = false
                         pickExcel.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                             "application/octet-stream"))
@@ -632,14 +704,14 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                     Pill("ذخیره در گوشی/ کارت حافظه", Modifier.fillMaxWidth()) {
                         sample = null
                         saving = sessions
-                        saveSample.launch("lesson-plan-$sessions-sessions.xlsx")
+                        saveSample.launch("lesson-" + sampleAsset(sessions))
                     }
                     Spacer(Modifier.height(8.dp))
                     Pill("اشتراک‌گذاری", Modifier.fillMaxWidth()) {
                         sample = null
                         val file = java.io.File(java.io.File(context.cacheDir, "share").apply { mkdirs() },
-                            "lesson-plan-$sessions-sessions.xlsx")
-                        context.assets.open("plan-$sessions.xlsx").use { input -> file.outputStream().use { input.copyTo(it) } }
+                            "lesson-" + sampleAsset(sessions))
+                        context.assets.open(sampleAsset(sessions)).use { input -> file.outputStream().use { input.copyTo(it) } }
                         sendFile(context, file, xlsx, "دریافت نمونه فایل اکسل")
                     }
                 }
@@ -648,6 +720,27 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
         )
     }
     var pdfHelp by remember { mutableStateOf(false) }
+    if (askEarly && plan != null) {
+        fun answer(with: Boolean) {
+            askEarly = false
+            pdfEarly = with
+            pdf = if (with) plan else plan.copy(items = plan.items.filter { it.id > 0 })
+        }
+        AlertDialog(
+            onDismissRequest = { askEarly = false },
+            title = { T("خروجی PDF", size = 17) },
+            text = {
+                Column {
+                    T("جدول «شهریور» هم در خروجی باشد؟")
+                    Spacer(Modifier.height(12.dp))
+                    Pill("بله، همراه با شهریور", Modifier.fillMaxWidth()) { answer(true) }
+                    Spacer(Modifier.height(8.dp))
+                    Pill("خیر، فقط از مهر", Modifier.fillMaxWidth()) { answer(false) }
+                }
+            },
+            confirmButton = { CancelButton { askEarly = false } }
+        )
+    }
     pdf?.let { chosen ->
         AlertDialog(
             onDismissRequest = { pdf = null },
@@ -672,7 +765,8 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                     Spacer(Modifier.height(8.dp))
                     Button({
                         pdf = null
-                        sendFile(context, makePlanPdf(context, chosen, school), "application/pdf", "اشتراک‌گذاری طرح درس")
+                        sendFile(context, makePlanPdf(context, chosen, school, if (pdfEarly) early else IntRange.EMPTY),
+                            "application/pdf", "اشتراک‌گذاری طرح درس")
                     }, Modifier.fillMaxWidth().height(48.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = ButtonFill, contentColor = Ink)) {
                         ShareIcon()
@@ -696,6 +790,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                 listOf(
+                    "آیتمی که می‌خواهید فونتش را تغییر دهید، از منوی بالای پنجره، انتخاب کنید.",
                     "«متن»، «عنوان اصلی» و «سرستون‌ها» فونت جداگانه دارند؛ قسمت رنگی شکل، جای هر کدام را نشان می‌دهد.",
                     "برای دیدن فونت‌های بیشتر، فهرست را بالا و پایین بکشید.",
                     "در «عنوان اصلی» و «سرستون‌ها»، گزینهٔ «همان فونت متن» (ابتدای فهرست) فونت آن را با متن یکی می‌کند.",
@@ -739,6 +834,10 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
         },
         dismissButton = { CancelButton { renaming = null } }
     )
+    if (shelving && plan != null) ConfirmDialog("طرح «${plan.name}» به آرشیو برود؟ کلاس‌هایی که از آن استفاده می‌کنند تا برگرداندنش بدون طرح می‌شوند.", { shelving = false }) {
+        shelvePlan(context, plan.id)
+        shelving = false; changes++
+    }
     if (deleting && plan != null) ConfirmDialog("طرح «${plan.name}» برای همهٔ کلاس‌ها حذف شود؟", { deleting = false }) {
         savePlans(context, loadPlans(context).filter { it.id != plan.id })
         deleting = false; changes++
@@ -821,7 +920,7 @@ private fun InlineRow(item: PlanItem, titleFirst: Boolean,
         var focused by remember { mutableStateOf(false) }
         BasicTextField(value, change,
             modifier.onFocusChanged { focused = it.isFocused }.padding(2.dp)
-                .border(1.5.dp, if (focused) Accent else Accent.copy(alpha = 0.3f), RoundedCornerShape(6.dp)).padding(6.dp),
+                .border(1.5.dp, if (focused) Accent else Accent.copy(alpha = 0.4f), RoundedCornerShape(6.dp)).padding(6.dp),
             textStyle = TextStyle(color = Ink, fontSize = size.sp, textAlign = TextAlign.Center),
             cursorBrush = SolidColor(Ink),
             keyboardOptions = KeyboardOptions(imeAction = action),
@@ -851,7 +950,8 @@ private fun InlineRow(item: PlanItem, titleFirst: Boolean,
                 solved.isBlank() && item.daily.isEmpty()
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.clickable { exam = !exam; store() }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TickBox(exam)
+                    // The row is filled, so the box gets the page behind it to look as it does elsewhere
+                    Box(Modifier.background(PageBg, RoundedCornerShape(4.5.dp))) { TickBox(exam) }
                     Spacer(Modifier.width(6.dp))
                     T("آزمون", size = 12)
                 }

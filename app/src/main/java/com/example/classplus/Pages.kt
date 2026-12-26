@@ -89,7 +89,7 @@ private fun SortButton(current: RowSort, onPick: (RowSort) -> Unit) {
 // plus any day that already has a record. Empty if the timetable never has this class.
 private fun sessionDays(c: Context, school: String, className: String, storeKey: String): List<Int> {
     val records = loadAttendance(c, storeKey)
-    val weekdays = mutableMapOf<Int, Set<Int>>()
+    val timetables = mutableMapOf<Int, ClassDays>()
     val taught = loadLogs(c).filter { it.school == school && it.className == className }.map { it.date }.toSet()
     val exams = loadMarkedExamDays(c, school, className) + gradebookExamDays(c, school, className).keys
     val day = Calendar.getInstance()
@@ -98,8 +98,7 @@ private fun sessionDays(c: Context, school: String, className: String, storeKey:
     for (back in 0..MAX_DAYS_BACK) {
         val date = storedDate(day.time)
         val year = yearOfDate(date)
-        val inTimetable = day.get(Calendar.DAY_OF_WEEK) % 7 in
-            weekdays.getOrPut(year) { classWeekdays(c, year, school, className) }
+        val inTimetable = timetables.getOrPut(year) { classDays(c, year, school, className) }.has(date)
         if (inTimetable) scheduled = true
         if (inTimetable || date in taught || date in exams || (records.optJSONObject(date)?.length() ?: 0) > 0) days.add(back)
         day.add(Calendar.DAY_OF_YEAR, -1)
@@ -263,7 +262,7 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, openRost
         val canRecord = ready && !examsOnly && students.isNotEmpty() && date in marked && date !in graded
         val share: @Composable () -> Unit = {
             if (students.isNotEmpty()) Box {
-                ShareButton {
+                ThemedShareButton { dark, svg ->
                     shareScores(context, listOf("حضور و غیاب", "${shortSchool(school)}/ $className", shownDate),
                         "نام و نام خانوادگی",
                         students.map { s ->
@@ -273,7 +272,7 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, openRost
                                 else -> "حاضر"
                             }
                         },
-                        dark = false, valueHeader = "وضعیت", chooser = "اشتراک‌گذاری حضور و غیاب")
+                        dark = dark, valueHeader = "وضعیت", chooser = "اشتراک‌گذاری حضور و غیاب", svg = svg)
                 }
             }
         }

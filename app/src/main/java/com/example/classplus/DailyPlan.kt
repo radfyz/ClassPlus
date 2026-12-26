@@ -37,6 +37,8 @@ private val DailyFields = listOf(
 )
 
 internal fun whenText(item: PlanItem): String {
+    if (item.id < 0)
+        return "شهریور، هفتهٔ ${WEEKS[earlyWeekOf(item.id)]}، جلسهٔ ${faNumber(sessionOf(item.id))}"
     val month = (item.id / 100).toInt()
     val week = (item.id / 10 % 10).toInt()
     val session = (item.id % 10).toInt()

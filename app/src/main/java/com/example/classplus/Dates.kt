@@ -58,7 +58,7 @@ fun longDate(date: String): String {
 fun yearOfDate(date: String): Int {
     val time = parseDate(date) ?: return 0
     val c = Calendar.getInstance(ULocale("fa_IR@calendar=persian")).apply { this.time = time }
-    return schoolYear(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1)
+    return schoolYear(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
 }
 
 // The number shown for the school year that starts in Persian year `year`
