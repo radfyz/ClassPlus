@@ -1,5 +1,10 @@
 package com.example.classplus
 
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -155,9 +160,31 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 internal fun T(text: String, modifier: Modifier = Modifier, size: Int = 15, color: Color = Color.Unspecified,
-               lines: Int = Int.MAX_VALUE) =
-    Text(styled(text), modifier, color = color, fontSize = size.sp, fontFamily = Vazir,
-        maxLines = lines, overflow = TextOverflow.Ellipsis)
+               lines: Int = Int.MAX_VALUE) {
+    val whole = styled(text)
+    if ('✓' !in whole.text) {
+        Text(whole, modifier, color = color, fontSize = size.sp, fontFamily = Vazir,
+            maxLines = lines, overflow = TextOverflow.Ellipsis)
+        return
+    }
+    val drawn = buildAnnotatedString {
+        var from = 0
+        whole.text.forEachIndexed { i, c ->
+            if (c == '✓') {
+                append(whole.subSequence(from, i))
+                appendInlineContent("tick", "✓")
+                from = i + 1
+            }
+        }
+        append(whole.subSequence(from, whole.length))
+    }
+    // The tick has the colour of its text
+    val ink = if (color != Color.Unspecified) color else LocalContentColor.current
+    Text(drawn, modifier, color = color, fontSize = size.sp, fontFamily = Vazir,
+        maxLines = lines, overflow = TextOverflow.Ellipsis,
+        inlineContent = mapOf("tick" to InlineTextContent(
+            Placeholder(size.sp, size.sp, PlaceholderVerticalAlign.TextCenter)) { TickMark(ink, Modifier.fillMaxSize()) }))
+}
 
 // Excel file: a rounded sheet with a folded corner and an X
 @Composable
@@ -246,7 +273,7 @@ private fun GridIcon(tick: Boolean, color: Color = Ink) = Canvas(Modifier.size(2
     line(0.1f, 0.15f, 0.9f, 0.15f); line(0.1f, 0.9f, 0.9f, 0.9f)
     line(0.1f, 0.15f, 0.1f, 0.9f); line(0.9f, 0.15f, 0.9f, 0.9f)
     if (tick) {
-        line(0.3f, 0.52f, 0.45f, 0.68f); line(0.45f, 0.68f, 0.72f, 0.36f)
+        line(0.29f, 0.52f, 0.45f, 0.69f); line(0.45f, 0.69f, 0.71f, 0.33f)
     } else {
         line(0.1f, 0.4f, 0.9f, 0.4f); line(0.5f, 0.4f, 0.5f, 0.9f)
     }
@@ -986,6 +1013,16 @@ internal object OpenPicker {
     var current by mutableStateOf<Any?>(null)
 }
 
+// A hint sitting on the top right of a box's border, like the one of the password box
+@Composable
+internal fun BoxScope.FloatingHint(text: String) {
+    T(text, Modifier.align(Alignment.TopStart).padding(start = 16.dp)
+        .layout { m, c ->
+            val label = m.measure(c.copy(minWidth = 0, minHeight = 0))
+            layout(label.width, label.height) { label.place(0, -label.height / 2) }
+        }.background(PageBg).padding(horizontal = 4.dp), 11, Accent)
+}
+
 @Composable
 internal fun PickerBox(names: List<String>, selected: String, title: String, addLabel: String,
                       onRename: (String, String) -> Boolean, onDelete: (String) -> Unit, editable: Boolean = false, types: List<String> = emptyList(),
@@ -1020,11 +1057,14 @@ internal fun PickerBox(names: List<String>, selected: String, title: String, add
     LaunchedEffect(expanded) { if (!expanded) { adding = false; name = "" } }
 
     BackHandler(expanded) { collapse() }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp)
+    // The name of the box moves to its border once it is open or filled
+    val raised = expanded || selected.isNotEmpty()
+    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 4.dp, bottom = 8.dp)) {
+    Column(Modifier.fillMaxWidth()
         .clip(RoundedCornerShape(16.dp)).border(0.5.dp, SoftLine, RoundedCornerShape(16.dp))) {
         Row(Modifier.fillMaxWidth().clickable { if (expanded) collapse() else OpenPicker.current = me }.padding(14.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            T(selected.ifEmpty { title }, Modifier.weight(1f))
+            T(if (raised) selected else selected.ifEmpty { title }, Modifier.weight(1f))
             T(if (expanded) "▲" else "▼", size = 11, color = Accent)
         }
         if (expanded) {
@@ -1081,6 +1121,8 @@ internal fun PickerBox(names: List<String>, selected: String, title: String, add
                 }
             }
         }
+    }
+    if (raised) FloatingHint(title)
     }
 }
 

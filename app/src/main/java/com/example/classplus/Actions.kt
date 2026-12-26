@@ -1,5 +1,6 @@
 package com.example.classplus
 
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.selection.selectable
@@ -141,7 +142,22 @@ internal fun AddButton(label: String, onClick: () -> Unit) =
     }
 
 private val Cross = arrayOf(listOf(0.2f, 0.2f, 0.8f, 0.8f), listOf(0.8f, 0.2f, 0.2f, 0.8f))
-private val Tick = arrayOf(listOf(0.12f, 0.52f, 0.4f, 0.8f), listOf(0.4f, 0.8f, 0.88f, 0.22f))
+// The one shape of every tick in the app: thin, open, with rounded ends
+// Centred in the drawing area; `part` is how much of its width the tick takes
+internal fun DrawScope.tick(color: Color, part: Float = 0.72f) {
+    val w = size.width * part
+    val h = w * 0.87f
+    val x = (size.width - w) / 2
+    val y = (size.height - h) / 2
+    val line = maxOf(w * 0.09f, 1.2.dp.toPx())
+    val corner = Offset(x + w * 0.39f, y + h)
+    drawLine(color, Offset(x, y + h * 0.49f), corner, line, StrokeCap.Round)
+    drawLine(color, corner, Offset(x + w, y), line, StrokeCap.Round)
+}
+
+@Composable
+internal fun TickMark(color: Color, modifier: Modifier = Modifier.size(20.dp)) =
+    Canvas(modifier) { tick(color) }
 
 @Composable
 internal fun CancelButton(onClick: () -> Unit) = IconButton(onClick, Modifier.semantics { contentDescription = "لغو" }) {
@@ -151,7 +167,7 @@ internal fun CancelButton(onClick: () -> Unit) = IconButton(onClick, Modifier.se
 @Composable
 internal fun SaveButton(enabled: Boolean = true, label: String = "ذخیره", onClick: () -> Unit) =
     IconButton(onClick, Modifier.semantics { contentDescription = label }, enabled = enabled) {
-        LineIcon(*Tick, color = if (enabled) Accent else Color.DarkGray)
+        TickMark(if (enabled) Accent else Color.DarkGray)
     }
 
 // The same two icons on the wide buttons at the bottom of a page
@@ -159,7 +175,8 @@ internal fun SaveButton(enabled: Boolean = true, label: String = "ذخیره", o
 internal fun IconPill(save: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) =
     Button(onClick, modifier.height(48.dp).semantics { contentDescription = if (save) "ذخیره" else "لغو" }, enabled = enabled,
         colors = ButtonDefaults.buttonColors(containerColor = ButtonFill, contentColor = Ink)) {
-        LineIcon(*(if (save) Tick else Cross), color = if (enabled) Ink else Color.DarkGray)
+        if (save) TickMark(if (enabled) Ink else Color.DarkGray)
+        else LineIcon(*Cross, color = if (enabled) Ink else Color.DarkGray)
     }
 
 // Small rounded check box: blue with a thin white tick when on, grey outline when off
@@ -168,13 +185,8 @@ internal fun TickBox(checked: Boolean) = Canvas(Modifier.size(16.dp)) {
     val corner = CornerRadius(4.5.dp.toPx())
     if (checked) {
         drawRoundRect(Accent, cornerRadius = corner)
-        val tick = Path().apply {
-            moveTo(size.width * 0.22f, size.height * 0.50f)
-            lineTo(size.width * 0.44f, size.height * 0.75f)
-            lineTo(size.width * 0.78f, size.height * 0.25f)
-        }
         // Dark on the pale accents of the dark theme, white on the deep ones of the light theme
-        drawPath(tick, if (Look.light) Color.White else Color(0xFF151515), style = Stroke(1.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        tick(if (Look.light) Color.White else Color(0xFF151515), 0.62f)
     } else {
         val w = 1.dp.toPx()
         drawRoundRect(Color(0xFF3C3C3C), Offset(w / 2, w / 2), androidx.compose.ui.geometry.Size(size.width - w, size.height - w),
@@ -196,7 +208,7 @@ internal fun RadioDot(selected: Boolean, onClick: () -> Unit) = Box(
     Canvas(Modifier.size(18.dp)) {
         if (selected) {
             drawCircle(Accent)
-            // Same contrast rule as the tick of TickBox
+            // Dark on the pale accents of the dark theme, white on the deep ones of the light theme
             drawCircle(if (Look.light) Color.White else Color(0xFF151515), 3.2.dp.toPx())
         } else drawCircle(Color(0xFF4D4D4B), size.minDimension / 2 - .5.dp.toPx(), style = Stroke(1.dp.toPx()))
     }

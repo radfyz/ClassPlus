@@ -30,6 +30,45 @@ private val PlannedExam = Color(0xFFFFEB3B)
 private val ClassDay = Color(0x5966BB6A)
 
 @Composable
+private fun LegendDot(color: Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.size(10.dp)) { drawCircle(color) }
+        Spacer(Modifier.width(6.dp))
+        T(label, size = 12)
+    }
+}
+
+// How the class stands against the yearly plan, under the month: a red warning triangle when it
+// is behind, a green dot when it is ahead or level
+@Composable
+private fun PlanPace(behind: Int) {
+    val late = behind > 0
+    // The green of the class days, solid so it can be read; darker on the light theme
+    val color = if (late) Color(0xFFD13B3B) else if (Look.light) Color(0xFF2E7D32) else Color(0xFF66BB6A)
+    val mark = if (Look.light) Color.White else Color.Black
+    Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.size(14.dp)) {
+            val u = size.width / 14f
+            if (late) {
+                val triangle = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(7f * u, 1f * u)
+                    lineTo(13.5f * u, 12.5f * u)
+                    lineTo(0.5f * u, 12.5f * u)
+                    close()
+                }
+                drawPath(triangle, color)
+                drawRect(mark, Offset(6.3f * u, 4.8f * u), Size(1.4f * u, 4.2f * u))
+                drawRect(mark, Offset(6.3f * u, 10f * u), Size(1.4f * u, 1.4f * u))
+            } else drawCircle(color, 4f * u)
+        }
+        Spacer(Modifier.width(6.dp))
+        T(if (late) "${faNumber(behind)} جلسه عقب‌تر از طرح درس"
+            else if (behind < 0) "${faNumber(-behind)} جلسه جلوتر از طرح درس"
+            else "مطابق طرح درس", size = 13, color = color)
+    }
+}
+
+@Composable
 internal fun CalendarIcon(color: Color = Ink) = Canvas(Modifier.size(22.dp)) {
     val w = 1.6.dp.toPx()
     drawRect(color, Offset(size.width * 0.12f, size.height * 0.18f), Size(size.width * 0.76f, size.height * 0.68f), style = Stroke(w))
@@ -150,50 +189,69 @@ fun ClassCalendar(drafts: MutableMap<String, ClassList>, history: History, openP
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
             if (!ready) T("ابتدا مدرسه و کلاس را انتخاب کنید.", Modifier.padding(24.dp), color = Accent)
             else {
-                // In RTL the first button is on the right: previous month
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton({ shown-- }) { T("▶", color = Accent) }
-                    Box(Modifier.weight(1f), Alignment.Center) {
-                        val names = if (CalendarChoice.gregorian) GregorianNames else PersianNames
-                        T("${names[month]} ${faNumber(year)}")
-                    }
-                    TextButton({ shown++ }) { T("◀", color = Accent) }
-                }
-                Row {
-                    listOf("ش", "ی", "د", "س", "چ", "پ", "ج").forEach {
-                        Box(Modifier.weight(1f), Alignment.Center) { T(it, size = 12, color = Accent) }
-                    }
-                }
-                if (behind != null) T(
-                    if (behind > 0) "${faNumber(behind)} جلسه عقب‌تر از طرح درس"
-                    else if (behind < 0) "${faNumber(-behind)} جلسه جلوتر از طرح درس"
-                    else "مطابق طرح درس",
-                    Modifier.padding(vertical = 4.dp), size = 13, color = Accent)
-                // A dot: someone was absent. Filled: a class day. Yellow: an exam. Yellow frame: an exam of the yearly plan
-                for (week in 0 until 6) Row(Modifier.height(40.dp)) {
-                    for (column in 0 until 7) {
-                        val day = week * 7 + column - blanks + 1
-                        Box(Modifier.weight(1f).fillMaxHeight().padding(2.dp), Alignment.Center) {
-                            if (day in 1..length) {
+                // The month is framed like the cards under it
+                Column(Modifier.fillMaxWidth().border(1.dp, Line, RoundedCornerShape(12.dp)).padding(8.dp)) {
+                    // At the top left corner (the end in RTL)
+                    Box(Modifier.fillMaxWidth(), Alignment.CenterEnd) {
+                        ShareButton {
+                            val names = if (CalendarChoice.gregorian) GregorianNames else PersianNames
+                            val days = (1..length).map { day ->
                                 val date = dateOf(day)
                                 val exam = date in marked || date in graded
-                                val suggested = !exam && lesson(date)?.exam == true
-                                val isClass = column in classDays(date)
-                                val shape = RoundedCornerShape(8.dp)
-                                Box(Modifier.fillMaxSize()
-                                    .background(if (exam) PlannedExam else if (isClass) ClassDay else Color.Transparent, shape)
-                                    .border(2.dp, if (date == picked) Ink else if (suggested) PlannedExam else Color.Transparent, shape)
-                                    .clickable { picked = date }, Alignment.Center) {
-                                    T(faNumber(day), size = 13,
-                                        color = if (exam) Color.Black else if (date == todayDate()) Accent else Ink)
-                                    if (date in absentDays) Box(Modifier.align(Alignment.BottomCenter)
-                                        .padding(bottom = 3.dp).size(5.dp)
-                                        .background(Color(0xFFE53935), RoundedCornerShape(3.dp)))
+                                SharedDay(faNumber(day), (blanks + day - 1) % 7 in classDays(date), exam,
+                                    !exam && lesson(date)?.exam == true)
+                            }
+                            shareCalendar(context, listOf("تقویم درسی ${names[month]} ${faNumber(year)}",
+                                "$school، $className"), blanks, days, !Look.light)
+                        }
+                    }
+                    // In RTL the first button is on the right: previous month
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton({ shown-- }) { T("▶", color = Accent) }
+                        Box(Modifier.weight(1f), Alignment.Center) {
+                            val names = if (CalendarChoice.gregorian) GregorianNames else PersianNames
+                            T("${names[month]} ${faNumber(year)}")
+                        }
+                        TextButton({ shown++ }) { T("◀", color = Accent) }
+                    }
+                    Row {
+                        listOf("ش", "ی", "د", "س", "چ", "پ", "ج").forEach {
+                            Box(Modifier.weight(1f), Alignment.Center) { T(it, size = 12, color = Accent) }
+                        }
+                    }
+                    // A dot: someone was absent. Filled: a class day. Yellow: an exam. Yellow frame: an exam of the yearly plan
+                    for (week in 0 until 6) Row(Modifier.height(40.dp)) {
+                        for (column in 0 until 7) {
+                            val day = week * 7 + column - blanks + 1
+                            Box(Modifier.weight(1f).fillMaxHeight().padding(2.dp), Alignment.Center) {
+                                if (day in 1..length) {
+                                    val date = dateOf(day)
+                                    val exam = date in marked || date in graded
+                                    val suggested = !exam && lesson(date)?.exam == true
+                                    val isClass = column in classDays(date)
+                                    val shape = RoundedCornerShape(8.dp)
+                                    Box(Modifier.fillMaxSize()
+                                        .background(if (exam) PlannedExam else if (isClass) ClassDay else Color.Transparent, shape)
+                                        .border(2.dp, if (date == picked) Ink else if (suggested) PlannedExam else Color.Transparent, shape)
+                                        .clickable { picked = date }, Alignment.Center) {
+                                        T(faNumber(day), size = 13,
+                                            color = if (exam) Color.Black else if (date == todayDate()) Accent else Ink)
+                                        if (date in absentDays) Box(Modifier.align(Alignment.BottomCenter)
+                                            .padding(bottom = 3.dp).size(5.dp)
+                                            .background(Color(0xFFE53935), RoundedCornerShape(3.dp)))
+                                    }
                                 }
                             }
                         }
                     }
+                    // What the two colors of the days mean, at the bottom right
+                    Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        LegendDot(Color(0xFF66BB6A), "کلاس درس")
+                        Spacer(Modifier.width(24.dp))
+                        LegendDot(PlannedExam, "آزمون")
+                    }
                 }
+                if (behind != null) PlanPace(behind)
 
                 HorizontalDivider(Modifier.padding(vertical = 8.dp), color = SoftLine)
                 T(longDate(picked))

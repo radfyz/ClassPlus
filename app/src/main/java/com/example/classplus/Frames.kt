@@ -27,7 +27,7 @@ import androidx.compose.ui.window.PopupProperties
 
 // Every dialog and menu in the app gets the same thin outline. These take the place of the
 // Material functions of the same name throughout this package.
-private val frameColor get() = if (Look.light) Color(0xFFCFCEC8) else Color(0xFF3D3D3A)
+internal val frameColor get() = if (Look.light) Color(0xFFCFCEC8) else Color(0xFF3D3D3A)
 
 @Composable
 internal fun AlertDialog(
@@ -82,7 +82,7 @@ internal fun MenuItem(
             .background(if (selected) accent.copy(alpha = 0.16f) else Color.Transparent)
             .semantics { this.selected = selected },
         leadingIcon = icon?.let { { Glyph(it, if (selected) accent else Ink) } },
-        trailingIcon = if (selected) { { Glyph(MenuGlyph.TICK, accent) } } else null,
+        trailingIcon = if (selected) { { TickMark(accent) } } else null,
         colors = MenuDefaults.itemColors(textColor = if (selected) accent else Ink)
     )
 }
@@ -97,7 +97,7 @@ private fun Glyph(glyph: MenuGlyph, color: Color) = Canvas(Modifier.size(20.dp))
     fun line(x1: Int, y1: Int, x2: Int, y2: Int) =
         drawLine(color, Offset(x1 * u, y1 * u), Offset(x2 * u, y2 * u), width, StrokeCap.Round)
     when (glyph) {
-        MenuGlyph.TICK -> { line(5, 12, 10, 17); line(10, 17, 20, 7) }
+        MenuGlyph.TICK -> tick(color)
         MenuGlyph.SAVE -> { line(12, 15, 12, 4); line(7, 9, 12, 4); line(12, 4, 17, 9); line(4, 20, 20, 20) }
         MenuGlyph.LOAD -> { line(12, 4, 12, 15); line(7, 10, 12, 15); line(12, 15, 17, 10); line(4, 20, 20, 20) }
         MenuGlyph.HELP, MenuGlyph.ABOUT -> {

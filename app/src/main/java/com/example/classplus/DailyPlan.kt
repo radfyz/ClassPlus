@@ -130,7 +130,7 @@ private fun shareDailyPdf(context: Context, planName: String, item: PlanItem) {
 
     write("طرح درس روزانهٔ $planName", 16f)
     write("${item.title} — ${whenText(item)}", 12f)
-    if (item.pages.isNotBlank()) write("صفحات/فصل‌ها: ${item.pages}", 11f)
+    if (item.pages.isNotBlank()) write("صفحات/ فصل‌ها: ${item.pages}", 11f)
     if (item.solved.isNotBlank()) write("مثال‌ها، فعالیت‌ها و تمرین‌ها: ${item.solved}", 11f)
     DailyFields.forEach { (key, label) ->
         y += 8f

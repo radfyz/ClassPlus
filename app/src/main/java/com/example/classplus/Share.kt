@@ -141,6 +141,79 @@ internal fun shareProgress(context: Context, titles: List<String>, exams: List<S
     send(context, bitmap, "progress.png", "اشتراک‌گذاری پیشرفت")
 }
 
+// One day of a shared month
+internal class SharedDay(val number: String, val isClass: Boolean, val exam: Boolean, val plannedExam: Boolean)
+
+// Draws a month of the class calendar right to left, Saturday on the right, with the meaning of
+// the colors under it. Absences and the pace against the plan stay private and are left out.
+internal fun shareCalendar(context: Context, titles: List<String>, blanks: Int, days: List<SharedDay>, dark: Boolean) {
+    val colors = palette(dark)
+    val width = 1080
+    val margin = 40f
+    val line = 64f
+    val cell = (width - 2 * margin) / 7
+    val row = 110f
+    val top = margin + titles.size * line + 24f
+    val weeks = (blanks + days.size + 6) / 7
+    val bottom = top + line + weeks * row
+    val bitmap = Bitmap.createBitmap(width, (bottom + 2 * line + margin).toInt(), Bitmap.Config.RGB_565)
+    val canvas = Canvas(bitmap)
+    canvas.drawColor(colors.page)
+    val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = ResourcesCompat.getFont(context, R.font.vazirmatn_text)
+        textAlign = Paint.Align.CENTER
+    }
+    val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    val green = 0x5966BB6A
+    val yellow = 0xFFFFEB3B.toInt()
+
+    fun write(value: String, center: Float, y: Float, size: Float, ink: Int = colors.ink) {
+        text.textSize = size
+        text.color = ink
+        val fitted = TextUtils.ellipsize(value, text, width - 2 * margin, TextUtils.TruncateAt.END).toString()
+        canvas.drawText(fitted, center, y - (text.ascent() + text.descent()) / 2, text)
+    }
+    titles.forEachIndexed { i, title ->
+        write(title, width / 2f, margin + i * line + line / 2, if (i == 0) 42f else 36f)
+    }
+    listOf("ش", "ی", "د", "س", "چ", "پ", "ج").forEachIndexed { i, name ->
+        write(name, width - margin - (i + 0.5f) * cell, top + line / 2, 34f, colors.soft)
+    }
+    days.forEachIndexed { i, day ->
+        val at = blanks + i
+        val x = width - margin - (at % 7 + 1) * cell
+        val y = top + line + (at / 7) * row
+        val box = android.graphics.RectF(x + 6f, y + 6f, x + cell - 6f, y + row - 6f)
+        if (day.exam || day.isClass) {
+            fill.style = Paint.Style.FILL
+            fill.color = if (day.exam) yellow else green
+            canvas.drawRoundRect(box, 22f, 22f, fill)
+        }
+        if (day.plannedExam) {
+            fill.style = Paint.Style.STROKE
+            fill.strokeWidth = 5f
+            fill.color = yellow
+            canvas.drawRoundRect(box, 22f, 22f, fill)
+        }
+        write(day.number, box.centerX(), box.centerY(), 36f, if (day.exam) Color.BLACK else colors.ink)
+    }
+
+    // The legend, from the right
+    fill.style = Paint.Style.FILL
+    var right = width - margin
+    listOf(0xFF66BB6A.toInt() to "کلاس درس", yellow to "آزمون").forEach { (color, label) ->
+        val y = bottom + line
+        fill.color = color
+        canvas.drawCircle(right - 14f, y, 14f, fill)
+        text.textSize = 34f
+        val wide = text.measureText(label)
+        write(label, right - 40f - wide / 2, y, 34f)
+        right -= 40f + wide + 60f
+    }
+
+    send(context, bitmap, "calendar.png", "اشتراک‌گذاری تقویم")
+}
+
 // One lesson written inside a timetable cell
 internal class CellLine(val text: String, val soft: Boolean)
 

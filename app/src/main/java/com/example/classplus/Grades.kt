@@ -366,14 +366,7 @@ private fun PasswordBox(modifier: Modifier, right: () -> Unit) {
                 Box(Modifier.align(Alignment.CenterEnd).padding(end = 4.dp).size(30.dp).clip(CircleShape)
                         .background(ButtonFill).clickable(enabled = text.isNotEmpty()) { check() }
                         .semantics { contentDescription = "تأیید رمز" }, Alignment.Center) {
-                    val color = if (text.isEmpty()) Color.DarkGray else Accent
-                    Canvas(Modifier.size(18.dp)) {
-                        val w = 2.dp.toPx()
-                        drawLine(color, Offset(size.width * 0.2f, size.height * 0.52f),
-                            Offset(size.width * 0.4f, size.height * 0.72f), w, StrokeCap.Round)
-                        drawLine(color, Offset(size.width * 0.4f, size.height * 0.72f),
-                            Offset(size.width * 0.8f, size.height * 0.3f), w, StrokeCap.Round)
-                    }
+                    TickMark(if (text.isEmpty()) Color.DarkGray else Accent)
                 }
                 if (raised) T("رمز رو بزن.", Modifier.align(Alignment.TopStart).padding(start = 8.dp)
                     .layout { m, c ->

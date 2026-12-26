@@ -12,7 +12,7 @@ import java.io.File
 // Whether a box has so much text that the PDF has to print it very small. Same row and column sizes as below
 internal fun tinyInPdf(context: Context, plan: Plan, pages: String, title: String): Boolean {
     val examsOnly = !plan.khordad && plan.items.none { it.id / 100 == MONTHS.lastIndex.toLong() }
-    val row = (822f - 66f - 22f - if (examsOnly) 30f else 0f) /
+    val row = (822f - 52f - 22f - if (examsOnly) 30f else 0f) /
         ((MONTHS.size - if (examsOnly) 1 else 0) * 2 * plan.perWeek)
     val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = outputTypeface(context)
@@ -25,7 +25,7 @@ internal fun tinyInPdf(context: Context, plan: Plan, pages: String, title: Strin
 }
 
 // The yearly plan as the school's form: one A4 page, weeks 1 and 2 (then 3 and 4) side by side
-internal fun makePlanPdf(context: Context, plan: Plan): File {
+internal fun makePlanPdf(context: Context, plan: Plan, school: String): File {
     val document = PdfDocument()
     val page = document.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
     val canvas = page.canvas
@@ -62,18 +62,20 @@ internal fun makePlanPdf(context: Context, plan: Plan): File {
         canvas.restore()
     }
 
-    cell(20f, 20f, 555f, 40f, "طرح درس سالانهٔ ${plan.name}", 15f, border = 0f, face = title)
     val grey = Color.rgb(217, 217, 217)
     val widths = listOf(40f, 100f, 110f)
     // Right to left: month, then week, pages and title of each half
     var x = 520f
-    val top = 66f
-    // The whole table, from the header row down to the foot of the page
-    val table = android.graphics.RectF(20f, top, 575f, 822f)
+    // The column headers start right under the title row
+    val top = 52f
+    // The whole table, from the title row down to the foot of the page
+    val table = android.graphics.RectF(20f, 20f, 575f, 822f)
     canvas.startTable(table, 10f)
+    val heading1 = listOf("طرح درس سالانهٔ ${plan.name}", school).filter { it.isNotBlank() }.joinToString("/ ")
+    cell(20f, 20f, 555f, top - 20f, heading1, 15f, grey, 1.2f, face = title)
     cell(x, top, 55f, 22f, "ماه", 10f, grey, 1.2f, face = heading)
     repeat(2) {
-        listOf("هفته", "صفحات/فصل‌ها", "عناوین درس").forEachIndexed { i, label ->
+        listOf("هفته", "صفحات/ فصل‌ها", "عناوین درس").forEachIndexed { i, label ->
             x -= widths[i]
             cell(x, top, widths[i], 22f, label, 10f, grey, 1.2f, face = heading)
         }

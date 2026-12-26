@@ -1,5 +1,6 @@
 package com.example.classplus
 
+import androidx.compose.foundation.ScrollState
 import android.content.Context
 import android.graphics.Typeface
 import android.net.Uri
@@ -38,6 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,7 +65,7 @@ private val BUILT_IN = listOf(
     Triple("b_yekan", "B Yekan", R.font.b_yekan))
 
 // One sample for each part: the text, the main title, the column headers
-private val SAMPLES = listOf("فصل اول، صفحهٔ ۱۲ تا ۲۵", "طرح درس سالانهٔ ریاضی", "هفته · صفحات/فصل‌ها · عناوین درس")
+private val SAMPLES = listOf("فصل اول، صفحهٔ ۱۲ تا ۲۵", "طرح درس سالانهٔ ریاضی", "هفته · صفحات/ فصل‌ها · عناوین درس")
 
 private val loaded = HashMap<String, Typeface>()
 
@@ -141,7 +144,9 @@ private fun PartSketch(part: Int, modifier: Modifier = Modifier) {
         fun box(x: Float, y: Float, w: Float, h: Float, color: Color, fill: Boolean = false) =
             drawRect(color, Offset(x * u, y * u), Size(w * u, h * u), style = if (fill) Fill else Stroke(u))
         box(0.5f, 0.5f, 107f, 83f, plain)
-        box(30f, 6f, 48f, 6f, if (part == 1) accent else plain, fill = true)
+        // The title is the first row of the table
+        box(6f, 8f, 96f, 10f, plain)
+        box(30f, 11.5f, 48f, 3f, if (part == 1) accent else plain, fill = true)
         val columns = listOf(88f to 14f, 78f to 10f, 60f to 18f, 40f to 20f, 30f to 10f, 6f to 24f)
         for (row in 0..5) columns.forEach { (x, w) ->
             val y = 18f + row * 10f
@@ -149,6 +154,20 @@ private fun PartSketch(part: Int, modifier: Modifier = Modifier) {
             box(x, y, w, 10f, plain)
             box(x + 2f, y + 3.5f, w - 4f, 3f, if (on) accent else plain, fill = true)
         }
+    }
+}
+
+// A thin bar on the left that only shows where in the list we are. Put before the scrolling
+internal fun Modifier.scrollBar(scroll: ScrollState, color: Color) = drawWithContent {
+    drawContent()
+    val most = scroll.maxValue
+    if (most in 1 until Int.MAX_VALUE) {
+        val width = 3.dp.toPx()
+        val thumb = (size.height * size.height / (size.height + most)).coerceAtLeast(24.dp.toPx())
+        val top = (size.height - thumb) * scroll.value / most
+        val round = CornerRadius(width / 2)
+        drawRoundRect(color.copy(alpha = 0.2f), size = Size(width, size.height), cornerRadius = round)
+        drawRoundRect(color.copy(alpha = 0.8f), Offset(0f, top), Size(width, thumb), round)
     }
 }
 
@@ -223,33 +242,31 @@ internal fun FontPicker(listModifier: Modifier = Modifier) {
         PartSketch(part, Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp))
 
         val scroll = rememberScrollState()
+        // Where each row starts, and how tall it is
+        val rows = remember { HashMap<String, Pair<Int, Int>>() }
+        fun Modifier.noted(id: String) = onGloballyPositioned { rows[id] = it.positionInParent().y.toInt() to it.size.height }
+        // Each part opens with its chosen font in view, with the row before it above
+        LaunchedEffect(part) {
+            // The rows have to be laid out first
+            repeat(2) { withFrameNanos { } }
+            val (top, tall) = rows[choices[part]] ?: (0 to 0)
+            scroll.scrollTo((top - tall).coerceAtLeast(0))
+        }
         Box {
         // The rows themselves fade out, so no color has to match the window behind them
-        // A thin bar on the left that only shows where in the list we are; it is outside the fade
-        val bar = Accent
-        Column(listModifier.drawWithContent {
-            drawContent()
-            val most = scroll.maxValue
-            if (most in 1 until Int.MAX_VALUE) {
-                val width = 3.dp.toPx()
-                val thumb = (size.height * size.height / (size.height + most)).coerceAtLeast(24.dp.toPx())
-                val top = (size.height - thumb) * scroll.value / most
-                val round = CornerRadius(width / 2)
-                drawRoundRect(bar.copy(alpha = 0.2f), size = Size(width, size.height), cornerRadius = round)
-                drawRoundRect(bar.copy(alpha = 0.8f), Offset(0f, top), Size(width, thumb), round)
-            }
-        }.graphicsLayer(alpha = 0.99f).drawWithContent {
+        // The thin bar is outside the fade
+        Column(listModifier.scrollBar(scroll, Accent).graphicsLayer(alpha = 0.99f).drawWithContent {
             drawContent()
             if (scroll.value < scroll.maxValue) drawRect(Brush.verticalGradient(listOf(Color.Black, Color.Transparent),
                 startY = size.height - 56.dp.toPx(), endY = size.height), blendMode = BlendMode.DstIn)
         }.verticalScroll(scroll)) {
-            if (part != 0) Row(Modifier.fillMaxWidth().clickable { choose("") }.padding(vertical = 4.dp),
+            if (part != 0) Row(Modifier.fillMaxWidth().noted("").clickable { choose("") }.padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                 RadioDot(chosen == "") { choose("") }
                 T("همان فونت متن", Modifier.weight(1f))
             }
             (BUILT_IN.map { it.first } + added).forEach { id ->
-                Row(Modifier.fillMaxWidth().clickable { choose(id) }.padding(vertical = 4.dp),
+                Row(Modifier.fillMaxWidth().noted(id).clickable { choose(id) }.padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                     RadioDot(chosen == id) { choose(id) }
                     Column(Modifier.weight(1f)) {

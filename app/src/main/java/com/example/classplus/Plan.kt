@@ -1,5 +1,13 @@
 package com.example.classplus
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
@@ -283,7 +291,6 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
     }
     // Size of the text in the yearly table: 0 small, 1 normal, 2 large
     var textSize by remember { mutableStateOf(store(context).getString("planTextSize", null)?.toIntOrNull() ?: 1) }
-    var sizing by remember { mutableStateOf(false) }
     val cellSize = listOf(9, 11, 14)[textSize.coerceIn(0, 2)]
     // Asks whether the PDF of the plan is saved or shared, like the sample form
     var pdf by remember { mutableStateOf<Plan?>(null) }
@@ -292,7 +299,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
     val savePdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri: Uri? ->
         if (uri != null) {
             val saved = runCatching {
-                val file = makePlanPdf(context, loadPlans(context).first { it.id == pdfId })
+                val file = makePlanPdf(context, loadPlans(context).first { it.id == pdfId }, school)
                 context.contentResolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
             }.isSuccess
             android.widget.Toast.makeText(context, if (saved) "فایل ذخیره شد." else "فایل ذخیره نشد.",
@@ -337,7 +344,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
             val back = if (Look.light) Color.White else Color.Black
             Button({ choosing = true }, Modifier.align(Alignment.Center).height(48.dp),
                 colors = solidButtonColors()) {
-                T("＋  انتخاب یا ساخت طرح درس", color = back)
+                T("＋  افزودن طرح درس", color = back)
             }
         }
         // The list of plans opens in place, shaped like the school and class boxes
@@ -347,16 +354,20 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
             fun collapse() { OpenPicker.current = null }
             val shape = RoundedCornerShape(16.dp)
             BackHandler(open) { collapse() }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp)
+            val hint = "انتخاب یا افزودن طرح درس"
+            val raised = open || plan != null
+            Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 4.dp, bottom = 8.dp)) {
+            Column(Modifier.fillMaxWidth()
                 .clip(shape).border(0.5.dp, SoftLine, shape)) {
                 Row(Modifier.fillMaxWidth().clickable { if (open) collapse() else OpenPicker.current = me }.padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    T(plan?.name ?: "انتخاب یا ساخت طرح درس", Modifier.weight(1f))
+                    T(plan?.name ?: if (raised) "" else hint, Modifier.weight(1f))
                     T(if (open) "▲" else "▼", size = 11, color = Accent)
                 }
                 if (open) {
                     HorizontalDivider(thickness = 0.5.dp, color = SoftLine)
-                    Column(Modifier.heightIn(max = 192.dp).verticalScroll(rememberScrollState())) {
+                    val scroll = rememberScrollState()
+                    Column(Modifier.heightIn(max = 192.dp).scrollBar(scroll, Accent).verticalScroll(scroll)) {
                         plans.forEach { p ->
                             val current = p.id == plan?.id
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -370,8 +381,16 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                             }
                         }
                     }
-                    AddButton("افزودن طرح درس") { collapse(); choosing = true }
+                    // The same solid button as before the first plan, in the middle of the box
+                    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), Alignment.Center) {
+                        val back = if (Look.light) Color.White else Color.Black
+                        Button({ collapse(); choosing = true }, Modifier.height(48.dp), colors = solidButtonColors()) {
+                            T("＋  افزودن طرح درس", color = back)
+                        }
+                    }
                 }
+            }
+            if (raised) FloatingHint(hint)
             }
         }
         if (plan != null && !typing) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
@@ -420,13 +439,27 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                             if (unused && !plan.khordad) {
                                 T("آزمون‌های پایان سال", Modifier.fillMaxWidth().background(ExamYellow).padding(12.dp)
                                     .wrapContentWidth(), 14, Color.Black)
-                                TextButton({ update(plan.copy(khordad = true)) }, Modifier.fillMaxWidth()) {
-                                    T("در خرداد کلاس تشکیل می‌شود.", size = 13)
+                                Box(Modifier.fillMaxWidth()) {
+                                    TextButton({ update(plan.copy(khordad = true)) }, Modifier.fillMaxWidth()) {
+                                        T("در خرداد کلاس تشکیل می‌شود.", size = 13)
+                                    }
+                                    // At the left corner (the end in RTL): opens the table and starts
+                                    // typing in its first box
+                                    IconButton({
+                                                update(plan.copy(khordad = true))
+                                                openRow = slot(m, 0, 0) to false
+                                                scope.launch { list.scrollToItem(m) }
+                                            },
+                                            Modifier.align(Alignment.CenterEnd)
+                                                .semantics { contentDescription = "نوشتن جلسه‌های خرداد" },
+                                            colors = IconButtonDefaults.iconButtonColors(contentColor = Accent)) {
+                                        WriteIcon()
+                                    }
                                 }
                             } else {
                                 Row {
                                     TableCell(Modifier.width(48.dp)) { T("هفته", size = 11) }
-                                    TableCell(Modifier.weight(1f)) { T("صفحات/فصل‌ها", size = 11) }
+                                    TableCell(Modifier.weight(1f)) { T("صفحات/ فصل‌ها", size = 11) }
                                     TableCell(Modifier.weight(1.2f)) { T("عناوین درس", size = 11) }
                                     // The tick column is left out while writing, so the column line
                                     // falls exactly between the two boxes
@@ -498,8 +531,12 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
         }
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill(if (daily) "PDF سالانه" else "خروجی PDF", Modifier.weight(1f), enabled = plan != null, padding = PaddingValues(horizontal = 4.dp)) { pdf = plan }
-            if (!daily) Pill("اندازهٔ متن", Modifier.weight(1f), enabled = plan != null, padding = PaddingValues(horizontal = 4.dp)) { sizing = true }
-            Pill("بستن", Modifier.weight(1f), onClick = close)
+            if (!daily) TextSizeMenu(textSize, plan != null, Modifier.weight(1f)) {
+                textSize = it
+                store(context).edit().putString("planTextSize", it.toString()).apply()
+            }
+            // While writing in the table it only ends the writing, like the back key
+            Pill("بستن", Modifier.weight(1f)) { if (typing) openRow = null else close() }
         }
     }
 
@@ -574,10 +611,15 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                         Spacer(Modifier.width(6.dp))
                         T("بارگذاری از فایل اکسل", color = if (subject.isNotBlank()) Ink else Color.Gray)
                     }
-                    TextButton({ helping = true }) { T("راهنما", size = 13) }
                 }
             },
-            confirmButton = { CancelButton { choosing = false } }
+            confirmButton = {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton({ helping = true }) { T("راهنما", size = 13) }
+                    Spacer(Modifier.weight(1f))
+                    TextButton({ choosing = false }) { T("لغو") }
+                }
+            }
         )
     }
     sample?.let { sessions ->
@@ -587,7 +629,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
             text = {
                 Column {
                     // The system window lists internal storage, the SD card and other places
-                    Pill("ذخیره در گوشی/کارت حافظه", Modifier.fillMaxWidth()) {
+                    Pill("ذخیره در گوشی/ کارت حافظه", Modifier.fillMaxWidth()) {
                         sample = null
                         saving = sessions
                         saveSample.launch("lesson-plan-$sessions-sessions.xlsx")
@@ -605,26 +647,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
             confirmButton = { CancelButton { sample = null } }
         )
     }
-    if (sizing) AlertDialog(
-        onDismissRequest = { sizing = false },
-        title = { T("اندازهٔ متن", size = 17) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("کوچک", "معمولی", "بزرگ").forEachIndexed { i, label ->
-                    fun choose() {
-                        textSize = i
-                        store(context).edit().putString("planTextSize", i.toString()).apply()
-                        sizing = false
-                    }
-                    // The chosen one is solid and ticked
-                    if (i == textSize) Button({ choose() }, Modifier.fillMaxWidth().height(48.dp), colors = solidButtonColors()) {
-                        T("✓ $label", color = if (Look.light) Color.White else Color.Black)
-                    } else Pill(label, Modifier.fillMaxWidth()) { choose() }
-                }
-            }
-        },
-        confirmButton = { CancelButton { sizing = false } }
-    )
+    var pdfHelp by remember { mutableStateOf(false) }
     pdf?.let { chosen ->
         AlertDialog(
             onDismissRequest = { pdf = null },
@@ -644,12 +667,12 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                         contentPadding = PaddingValues(horizontal = 8.dp)) {
                         SaveIcon()
                         Spacer(Modifier.width(8.dp))
-                        T("ذخیره در گوشی/کارت حافظه")
+                        T("ذخیره در گوشی/ کارت حافظه")
                     }
                     Spacer(Modifier.height(8.dp))
                     Button({
                         pdf = null
-                        sendFile(context, makePlanPdf(context, chosen), "application/pdf", "اشتراک‌گذاری طرح درس")
+                        sendFile(context, makePlanPdf(context, chosen, school), "application/pdf", "اشتراک‌گذاری طرح درس")
                     }, Modifier.fillMaxWidth().height(48.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = ButtonFill, contentColor = Ink)) {
                         ShareIcon()
@@ -658,9 +681,33 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                     }
                 }
             },
-            confirmButton = { TextButton({ pdf = null }) { T("تأیید") } }
+            confirmButton = {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton({ pdfHelp = true }) { T("راهنما", size = 13) }
+                    Spacer(Modifier.weight(1f))
+                    TextButton({ pdf = null }) { T("تأیید") }
+                }
+            }
         )
     }
+    if (pdfHelp) AlertDialog(
+        onDismissRequest = { pdfHelp = false },
+        title = { T("راهنمای خروجی PDF", size = 17) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    "«متن»، «عنوان اصلی» و «سرستون‌ها» فونت جداگانه دارند؛ قسمت رنگی شکل، جای هر کدام را نشان می‌دهد.",
+                    "برای دیدن فونت‌های بیشتر، فهرست را بالا و پایین بکشید.",
+                    "در «عنوان اصلی» و «سرستون‌ها»، گزینهٔ «همان فونت متن» (ابتدای فهرست) فونت آن را با متن یکی می‌کند.",
+                    "با «＋ افزودن فونت از گوشی» (انتهای فهرست) فایل ttf یا otf اضافه کنید. فونت اضافه‌شده با آیکون سطل حذف می‌شود.",
+                    "انتخاب‌ها خودکار ذخیره می‌شوند و دفعهٔ بعد هم می‌مانند.",
+                    "«ذخیره در گوشی/ کارت حافظه» فایل PDF را نگه می‌دارد و «اشتراک‌گذاری» آن را می‌فرستد.",
+                    "متن طولانیِ خانه‌ها در PDF ریزتر چاپ می‌شود تا جا شود."
+                ).forEach { T("● $it", size = 13) }
+            }
+        },
+        confirmButton = { CancelButton { pdfHelp = false } }
+    )
     if (helping) AlertDialog(
         onDismissRequest = { helping = false },
         title = { T("راهنمای بارگذاری از فایل اکسل", size = 17) },
@@ -668,10 +715,10 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
             Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                 listOf(
                     "ابتدا نام درس را بنویسید، سپس «بارگذاری از فایل اکسل» را بزنید و فایل را انتخاب کنید.",
-                    "اگر با لپ‌تاپ/PC کار می‌کنید، ابتدا فایل اکسل را دریافت کنید و پس از پر کردن، دوباره بارگذاری کنید.",
+                    "اگر با لپ‌تاپ/ PC کار می‌کنید، ابتدا فایل اکسل را دریافت کنید و پس از پر کردن، دوباره بارگذاری کنید.",
                     "برای بیش از دو جلسه در هفته «＋» را بزنید (حداکثر چهار جلسه). طرح درس و نمونه فایل اکسل با همان تعداد ساخته می‌شوند. با انتخاب عدد ۲ به حالت قبل برمی‌گردید.",
                     "فقط فایل xlsx و برگهٔ اول آن خوانده می‌شود.",
-                    "ستون‌های «ماه»، «هفته» و «عناوین درس» لازم‌اند و «صفحات/فصل‌ها» اختیاری است.",
+                    "ستون‌های «ماه»، «هفته» و «عناوین درس» لازم‌اند و «صفحات/ فصل‌ها» اختیاری است.",
                     "فرم دو ستونه (هفتهٔ اول و دوم کنار هم) هم خوانده می‌شود.",
                     "هر سطر یک جلسه است؛ هر هفته حداکثر چهار جلسه.",
                     "اگر در یک خانه فقط «...» باشد، آن خانه خالی حساب می‌شود.",
@@ -727,7 +774,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                         Spacer(Modifier.width(6.dp))
                         T("آزمون", size = 13)
                     }
-                    OutlinedTextField(pages, { pages = it }, label = { T("صفحات/فصل‌ها") })
+                    OutlinedTextField(pages, { pages = it }, label = { T("صفحات/ فصل‌ها") })
                     OutlinedTextField(solved, { solved = it }, label = { T("مثال‌ها، فعالیت‌ها و تمرین‌ها") })
                     if (exists) TextButton({ update(plan.copy(items = plan.items.filter { it.id != item.id })); closeEditor() }) {
                         T("حذف این جلسه", size = 13)
@@ -770,8 +817,11 @@ private fun InlineRow(item: PlanItem, titleFirst: Boolean,
 
     @Composable
     fun Field(value: String, change: (String) -> Unit, modifier: Modifier, action: ImeAction, hint: String = "") {
+        // Only the box being typed in has the full frame; the others are faint
+        var focused by remember { mutableStateOf(false) }
         BasicTextField(value, change,
-            modifier.padding(2.dp).border(1.5.dp, Accent, RoundedCornerShape(6.dp)).padding(6.dp),
+            modifier.onFocusChanged { focused = it.isFocused }.padding(2.dp)
+                .border(1.5.dp, if (focused) Accent else Accent.copy(alpha = 0.3f), RoundedCornerShape(6.dp)).padding(6.dp),
             textStyle = TextStyle(color = Ink, fontSize = size.sp, textAlign = TextAlign.Center),
             cursorBrush = SolidColor(Ink),
             keyboardOptions = KeyboardOptions(imeAction = action),
@@ -892,26 +942,76 @@ private fun ShareIcon() {
     }
 }
 
-// A flat line with an arrow above it going up (load a file) or down (get a file), in the color of the button text
+// An arrow going up out of a tray (load a file) or down to a flat line (get a file), in the color of the button text
 @Composable
 private fun TrayIcon(up: Boolean) {
     val color = androidx.compose.material3.LocalContentColor.current
     androidx.compose.foundation.Canvas(Modifier.size(20.dp)) {
         val u = size.width / 24f
-        val line = androidx.compose.ui.graphics.drawscope.Stroke(1.8.dp.toPx(),
+        // Both icons are measured from pictures and have the same line width
+        val line = androidx.compose.ui.graphics.drawscope.Stroke(1.6f * u,
             cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
         val shape = androidx.compose.ui.graphics.Path().apply {
-            moveTo(12f * u, 15f * u)
-            lineTo(12f * u, 3f * u)
-            // The head of the arrow is at the top or at the bottom of the shaft
-            val tip = if (up) 3f else 15f
-            val wings = if (up) 8f else 10f
-            moveTo(7f * u, wings * u)
-            lineTo(12f * u, tip * u)
-            lineTo(17f * u, wings * u)
-            moveTo(4f * u, 21f * u)
-            lineTo(20f * u, 21f * u)
+            if (up) {
+                moveTo(12f * u, 14.8f * u)
+                lineTo(12f * u, 4.1f * u)
+                moveTo(7.4f * u, 8.5f * u)
+                lineTo(12f * u, 4.1f * u)
+                lineTo(16.6f * u, 8.5f * u)
+                // The tray, with a gap between its sides and the arrow
+                moveTo(4f * u, 15.6f * u)
+                lineTo(4f * u, 17.6f * u)
+                quadraticBezierTo(4f * u, 20f * u, 6.4f * u, 20f * u)
+                lineTo(17.6f * u, 20f * u)
+                quadraticBezierTo(20f * u, 20f * u, 20f * u, 17.6f * u)
+                lineTo(20f * u, 15.6f * u)
+            } else {
+                moveTo(12f * u, 3.9f * u)
+                lineTo(12f * u, 15.8f * u)
+                moveTo(7.2f * u, 11.1f * u)
+                lineTo(12f * u, 15.8f * u)
+                lineTo(16.8f * u, 11.1f * u)
+                moveTo(4f * u, 20.1f * u)
+                lineTo(20f * u, 20.1f * u)
+            }
         }
         drawPath(shape, color, style = line)
+    }
+}
+
+// The button itself grows upwards into the list of sizes: same width, only taller
+@Composable
+private fun TextSizeMenu(chosen: Int, enabled: Boolean, modifier: Modifier, choose: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    var width by remember { mutableStateOf(0) }
+    Box(modifier.onSizeChanged { width = it.width }) {
+        Pill("اندازهٔ متن", Modifier.fillMaxWidth(), enabled = enabled, padding = PaddingValues(horizontal = 4.dp)) { open = true }
+        // Its foot lies on the button; a tap outside or the back key closes it
+        if (open) Popup(Alignment.BottomCenter, onDismissRequest = { open = false },
+                properties = PopupProperties(focusable = true)) {
+            // Looks like the other menus of the app: framed, and the chosen row filled and ticked
+            val shape = RoundedCornerShape(26.dp)
+            val accent = Accent
+            Column(Modifier.width(with(LocalDensity.current) { width.toDp() }).clip(shape)
+                    .background(MaterialTheme.colorScheme.surfaceContainer).border(1.dp, frameColor, shape)
+                    .padding(top = 6.dp)) {
+                listOf("کوچک", "معمولی", "بزرگ").forEachIndexed { i, label ->
+                    val on = i == chosen
+                    Row(Modifier.padding(horizontal = 6.dp).fillMaxWidth().height(48.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(if (on) accent.copy(alpha = 0.16f) else Color.Transparent)
+                            .selectable(on, role = Role.RadioButton) { choose(i); open = false }
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        T(label, Modifier.weight(1f), size = 14, color = if (on) accent else Ink, lines = 1)
+                        if (on) TickMark(accent, Modifier.size(16.dp))
+                    }
+                }
+                HorizontalDivider(thickness = 0.5.dp, color = SoftLine)
+                Box(Modifier.fillMaxWidth().height(48.dp).clickable { open = false }, Alignment.Center) {
+                    T("اندازهٔ متن", color = Ink)
+                }
+            }
+        }
     }
 }
