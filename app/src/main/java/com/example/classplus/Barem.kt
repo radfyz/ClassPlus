@@ -224,14 +224,14 @@ private fun makeBaremPdf(context: Context, book: BaremBook, scores: List<List<Pa
     }
     val unit = 782f / tableWidth(book)
     val rowHeight = 30f
+    val headHeight = 26f
+    val bodyTop = 64f + 2 * headHeight
     // Rounded outer corners, like the other tables in PDF
     val bottom = bodyTop + bodyRows(book) * rowHeight +
         tableCells(book, scores).filter { it.part == Part.SUM }.maxOf { it.h } * headHeight
     val table = android.graphics.RectF(30f, 30f, 812f, bottom)
     canvas.startTable(table, 10f)
     cell(30f, 30f, 782f, 34f, book.title(year), titleTypeface(context), 15f, TitleBack)
-    val headHeight = 26f
-    val bodyTop = 64f + 2 * headHeight
     tableCells(book, scores).forEach { c ->
         val top = when (c.part) {
             Part.HEAD -> 64f + c.y * headHeight
