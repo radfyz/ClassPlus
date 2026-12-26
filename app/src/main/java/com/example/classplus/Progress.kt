@@ -92,7 +92,7 @@ internal fun ProgressScreen(heading: String, subject: String, all: List<Exam>, s
                                     },
                                     if (last.size < 2) "-" else if (last[1] > last[0]) "▲"
                                     else if (last[1] < last[0]) "▼" else "=")
-                            }, dark)
+                            }, dark, svg)
                     }
                 }
             }
