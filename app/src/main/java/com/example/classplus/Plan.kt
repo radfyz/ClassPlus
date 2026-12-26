@@ -72,8 +72,8 @@ internal const val MAX_SESSIONS = 4
 internal var planTarget: Pair<Long, Boolean>? = null
 // While a row is written in place, only the table is shown
 internal var planTyping by mutableStateOf(false)
-private val SUBJECTS = listOf("فیزیک ۱", "فیزیک ۲", "فیزیک ۳")
-private val GRADES = listOf("دهم", "یازدهم", "دوازدهم")
+internal val SUBJECTS = listOf("فیزیک ۱", "فیزیک ۲", "فیزیک ۳")
+internal val GRADES = listOf("دهم", "یازدهم", "دوازدهم")
 private val FIELDS = listOf("ریاضی و فیزیک", "علوم تجربی", "علوم انسانی")
 internal val WEEKS = listOf("اول", "دوم", "سوم", "چهارم")
 private val ExamYellow = Color(0xFFFFEB3B)
@@ -167,7 +167,9 @@ fun tickPlan(c: Context, school: String, className: String,
 // A box of ready choices that opens in place, shaped like the school and class boxes of the class calendar.
 // Each choice has a pencil and a bin, and the edited list is remembered.
 @Composable
-private fun ChoiceField(label: String, value: String, defaults: List<String>, change: (String) -> Unit) {
+// back is the color behind the box, which the hint on its border has to cover
+internal fun ChoiceField(label: String, value: String, defaults: List<String>, back: Color = PageBg,
+                         change: (String) -> Unit) {
     val context = LocalContext.current
     var choices by remember {
         val saved = store(context).getString("planChoices:$label", null)?.let { JSONArray(it) }
@@ -180,7 +182,8 @@ private fun ChoiceField(label: String, value: String, defaults: List<String>, ch
     val open = OpenPicker.current === me
     fun collapse() { OpenPicker.current = null }
     val shape = RoundedCornerShape(16.dp)
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(shape).border(0.5.dp, SoftLine, shape)) {
+    Box(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+    Column(Modifier.fillMaxWidth().clip(shape).border(0.5.dp, SoftLine, shape)) {
         val focus = LocalFocusManager.current
         Row(verticalAlignment = Alignment.CenterVertically) {
             // Typed text is the value itself; a tap in the box opens the list along with the keyboard
@@ -201,7 +204,6 @@ private fun ChoiceField(label: String, value: String, defaults: List<String>, ch
                 cursorBrush = SolidColor(Accent),
                 decorationBox = { field ->
                     Box(Modifier.padding(14.dp)) {
-                        if (value.isEmpty()) T(label, color = Color.Gray)
                         field()
                     }
                 }
@@ -223,6 +225,8 @@ private fun ChoiceField(label: String, value: String, defaults: List<String>, ch
             // One past the last row means a new choice
             AddButton("افزودن $label") { editing = choices.size; text = ""; collapse() }
         }
+    }
+    FloatingHint(label, back)
     }
     // ConfirmDialog closes itself before it runs the action, so the row number is kept here
     val row = removing
@@ -304,6 +308,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
         saveEarly(context, p, year)
         val kept = p.copy(items = p.items.filter { it.id > 0 })
         savePlans(context, loadPlans(context).map { if (it.id == p.id) kept else it })
+        refreshMade(context, p, year)
         changes++
     }
     val xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -363,6 +368,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
                 val p = Plan(System.currentTimeMillis(), name, items, sessions,
                     items.any { it.id / 100 == MONTHS.lastIndex.toLong() }, turns)
                 savePlans(context, loadPlans(context) + p)
+                archiveMade(context, p, school, className, year)
                 use(p.id); changes++
                 "${faNumber(items.size)} جلسه وارد شد." +
                     if (skipped > 0) " ${faNumber(skipped)} سطر جا نگرفت." else ""
@@ -613,6 +619,7 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
         fun create(items: List<PlanItem>, sessions: Int, khordad: Boolean = false) {
             val p = Plan(System.currentTimeMillis(), name, items, sessions, khordad, alt)
             savePlans(context, loadPlans(context) + p)
+            archiveMade(context, p, school, className, year)
             use(p.id); changes++; choosing = false
         }
         AlertDialog(
@@ -620,9 +627,9 @@ fun LessonPlan(drafts: MutableMap<String, ClassList>, history: History, backToCa
             title = { T("افزودن طرح درس", size = 17) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    ChoiceField("درس", subject, SUBJECTS) { subject = it }
-                    ChoiceField("پایه", grade, GRADES) { grade = it }
-                    ChoiceField("رشته", field, FIELDS) { field = it }
+                    ChoiceField("درس", subject, SUBJECTS, AlertDialogDefaults.containerColor) { subject = it }
+                    ChoiceField("پایه", grade, GRADES, AlertDialogDefaults.containerColor) { grade = it }
+                    ChoiceField("رشته", field, FIELDS, AlertDialogDefaults.containerColor) { field = it }
                     Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         T("جلسه در هفته:", size = 13)
                         (1..shown).forEach { n ->
@@ -950,8 +957,8 @@ private fun InlineRow(item: PlanItem, titleFirst: Boolean,
                 solved.isBlank() && item.daily.isEmpty()
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.clickable { exam = !exam; store() }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    // The row is filled, so the box gets the page behind it to look as it does elsewhere
-                    Box(Modifier.background(PageBg, RoundedCornerShape(4.5.dp))) { TickBox(exam) }
+                    // The row is filled, so the empty box needs a clear outline to look as big as the ticked one
+                    TickBox(exam, off = Ink.copy(alpha = 0.55f))
                     Spacer(Modifier.width(6.dp))
                     T("آزمون", size = 12)
                 }
@@ -1086,9 +1093,11 @@ private fun TextSizeMenu(chosen: Int, enabled: Boolean, modifier: Modifier, choo
     var width by remember { mutableStateOf(0) }
     Box(modifier.onSizeChanged { width = it.width }) {
         Pill("اندازهٔ متن", Modifier.fillMaxWidth(), enabled = enabled, padding = PaddingValues(horizontal = 4.dp)) { open = true }
-        // Its foot lies on the button; a tap outside or the back key closes it
+        // Its foot lies on the button; a tap outside or the back key closes it. It never takes the
+        // focus, so the keyboard stays while a box of the table is being written
+        BackHandler(open) { open = false }
         if (open) Popup(Alignment.BottomCenter, onDismissRequest = { open = false },
-                properties = PopupProperties(focusable = true)) {
+                properties = PopupProperties(focusable = false)) {
             // Looks like the other menus of the app: framed, and the chosen row filled and ticked
             val shape = RoundedCornerShape(26.dp)
             val accent = Accent

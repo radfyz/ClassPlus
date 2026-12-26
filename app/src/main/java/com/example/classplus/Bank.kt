@@ -1,5 +1,13 @@
 package com.example.classplus
 
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.unit.sp
 import android.content.Context
 import android.icu.util.Calendar
 import android.icu.util.ULocale
@@ -186,9 +194,12 @@ internal fun QuestionBank(close: () -> Unit) {
         val filtered = listOf(year, school, cls, subject, grade, chapter).any { it != null }
         SearchBox(query, "جستجوی عنوان، درس یا فصل", height = 48, trailing = {
             Box {
-                IconButton({ filtering = !filtering },
-                        Modifier.background(if (filtering) Accent else Color.Transparent, CircleShape)) {
-                    SortIcon("فیلتر", if (filtering) PageBg else Accent)
+                IconButton({ filtering = !filtering }) {
+                    // Smaller than the touch area, so the circle stays inside the search box
+                    Box(Modifier.size(36.dp).background(if (filtering) Accent else Color.Transparent, CircleShape),
+                            Alignment.Center) {
+                        SortIcon("فیلتر", if (filtering) PageBg else Accent)
+                    }
                 }
                 // A dot shows that a filter is on, even while the filters are closed
                 if (filtered && !filtering)
@@ -262,6 +273,25 @@ internal fun QuestionBank(close: () -> Unit) {
     }
 }
 
+// A box for typing with its hint always on the border, shaped like the boxes of subject and grade
+@Composable
+private fun HintField(label: String, value: String, change: (String) -> Unit) {
+    val focus = LocalFocusManager.current
+    val shape = RoundedCornerShape(16.dp)
+    Box(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        BasicTextField(
+            value, change,
+            Modifier.fillMaxWidth().border(0.5.dp, SoftLine, shape).semantics { contentDescription = label }.padding(14.dp),
+            singleLine = true,
+            textStyle = TextStyle(color = Ink, fontFamily = Vazir, fontSize = 15.sp),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+            cursorBrush = SolidColor(Accent)
+        )
+        FloatingHint(label)
+    }
+}
+
 @Composable
 private fun BankForm(old: BankItem?, done: () -> Unit) {
     val context = LocalContext.current
@@ -291,8 +321,12 @@ private fun BankForm(old: BankItem?, done: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(12.dp), Arrangement.spacedBy(10.dp)) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp)) {
             T(if (old == null) "فایل جدید" else "ویرایش فایل", size = 19)
-            Pill(if (current == null) "انتخاب فایل" else "فایل ${current.extension.uppercase()} انتخاب شد؛ تعویض",
-                Modifier.fillMaxWidth(), !busy) { pick.launch(PICKER_TYPES) }
+            // The solid button, like the one that opens the form of a new plan
+            Button({ pick.launch(PICKER_TYPES) }, Modifier.fillMaxWidth().height(48.dp), enabled = !busy,
+                    colors = solidButtonColors()) {
+                T(if (current == null) "انتخاب فایل" else "فایل ${current.extension.uppercase()} انتخاب شد؛ تعویض",
+                    color = if (Look.light) Color.White else Color.Black)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 ExamFileKind.values().forEach { k ->
                     Row(Modifier.clickable { kind = k }, verticalAlignment = Alignment.CenterVertically) {
@@ -301,7 +335,7 @@ private fun BankForm(old: BankItem?, done: () -> Unit) {
                     }
                 }
             }
-            OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { T("عنوان") }, singleLine = true)
+            HintField("عنوان", title) { title = it }
             val thisYear = remember { thisSchoolYear() }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 BankChoice("سال تحصیلی", year, (thisYear downTo thisYear - 9).toList(), ::yearName, Modifier.weight(1f), "سال جاری") {
@@ -316,9 +350,9 @@ private fun BankForm(old: BankItem?, done: () -> Unit) {
                     cls = it ?: ""
                 }
             }
-            OutlinedTextField(subject, { subject = it }, Modifier.fillMaxWidth(), label = { T("درس") }, singleLine = true)
-            OutlinedTextField(grade, { grade = it }, Modifier.fillMaxWidth(), label = { T("پایه") }, singleLine = true)
-            OutlinedTextField(chapter, { chapter = it }, Modifier.fillMaxWidth(), label = { T("فصل") }, singleLine = true)
+            ChoiceField("درس", subject, SUBJECTS) { subject = it }
+            ChoiceField("پایه", grade, GRADES) { grade = it }
+            HintField("فصل", chapter) { chapter = it }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             IconPill(false, Modifier.weight(1f), onClick = done)

@@ -67,6 +67,17 @@ private val BUILT_IN = listOf(
 // One sample for each part: the text, the main title, the column headers
 private val SAMPLES = listOf("فصل اول، صفحهٔ ۱۲ تا ۲۵", "طرح درس سالانهٔ ریاضی", "هفته · صفحات/ فصل‌ها · عناوین درس")
 
+// The shared tables: each has its own samples and tab names (text, title, headers) in the font picker
+internal enum class TableKind(val samples: List<String>, val tabs: List<String> = listOf("متن", "عنوان", "سرستون‌ها")) {
+    SCORES(listOf("علی رضایی، ۱۸٫۵", "نمره‌های آزمون مهرماه", "ردیف · نام · نمره")),
+    ATTENDANCE(listOf("علی رضایی، غایب", "حضور و غیاب، ۵ دی", "ردیف · نام · وضعیت")),
+    PROGRESS(listOf("علی رضایی، ۱۷ ▲", "پیشرفت کلاس", "ردیف · نام و نام خانوادگی · روند")),
+    CALENDAR(listOf("۵، ۱۲، ۱۹ · کلاس درس · آزمون", "تقویم درسی دی ۱۴۰۵", "ش ی د س چ پ ج"),
+        listOf("متن", "عنوان", "روزهای هفته")),
+    TIMETABLE(listOf("شنبه · فیزیک، دهم تجربی", "برنامهٔ هفتگی", "روز · زنگ ۱ · زنگ ۲"),
+        listOf("متن", "عنوان", "زنگ‌ها"))
+}
+
 private val loaded = HashMap<String, Typeface>()
 
 private fun fontFolder(context: Context) = File(context.filesDir, "fonts").apply { mkdirs() }
@@ -134,7 +145,7 @@ private fun addFont(context: Context, uri: Uri): String? = runCatching {
 
 // A small drawing of the PDF page, right to left, with the chosen part in color
 @Composable
-private fun PartSketch(part: Int, modifier: Modifier = Modifier) {
+private fun PartSketch(part: Int, barem: Boolean, modifier: Modifier = Modifier) {
     val accent = Accent
     val plain = Ink.copy(alpha = 0.3f)
     Canvas(modifier.size(width = 108.dp, height = 84.dp)
@@ -144,6 +155,19 @@ private fun PartSketch(part: Int, modifier: Modifier = Modifier) {
         fun box(x: Float, y: Float, w: Float, h: Float, color: Color, fill: Boolean = false) =
             drawRect(color, Offset(x * u, y * u), Size(w * u, h * u), style = if (fill) Fill else Stroke(u))
         box(0.5f, 0.5f, 107f, 83f, plain)
+        if (barem) {
+            // The title, then one table: the exam names, the column headers, the chapters and the sums
+            box(6f, 8f, 96f, 10f, plain)
+            box(30f, 11.5f, 48f, 3f, if (part == 1) accent else plain, fill = true)
+            for (row in 0..6) for (i in 0..7) {
+                val x = 6f + i * 12f
+                val y = 18f + row * 8f
+                val on = if (row < 2 || row == 6) part == 2 else part == 0
+                box(x, y, 12f, 8f, plain)
+                box(x + 2f, y + 3f, 8f, 2f, if (on) accent else plain, fill = true)
+            }
+            return@Canvas
+        }
         // The title is the first row of the table
         box(6f, 8f, 96f, 10f, plain)
         box(30f, 11.5f, 48f, 3f, if (part == 1) accent else plain, fill = true)
@@ -153,6 +177,47 @@ private fun PartSketch(part: Int, modifier: Modifier = Modifier) {
             val on = if (row == 0) part == 2 else part == 0
             box(x, y, w, 10f, plain)
             box(x + 2f, y + 3.5f, w - 4f, 3f, if (on) accent else plain, fill = true)
+        }
+    }
+}
+
+// The same kind of drawing for a shared table: the title above it, with the chosen part in color
+@Composable
+private fun TableSketch(table: TableKind, part: Int, modifier: Modifier = Modifier) {
+    val accent = Accent
+    val plain = Ink.copy(alpha = 0.3f)
+    Canvas(modifier.size(width = 108.dp, height = 84.dp)
+        .semantics { contentDescription = "جای این فونت در صفحهٔ PDF" }) {
+        // Drawn on a 108 x 84 grid
+        val u = size.width / 108f
+        fun box(x: Float, y: Float, w: Float, h: Float, color: Color, fill: Boolean = false) =
+            drawRect(color, Offset(x * u, y * u), Size(w * u, h * u), style = if (fill) Fill else Stroke(u))
+        fun words(x: Float, y: Float, w: Float, of: Int) =
+            box(x + 2f, y, w - 4f, 3f, if (part == of) accent else plain, fill = true)
+        box(0.5f, 0.5f, 107f, 83f, plain)
+        words(28f, 6f, 52f, 1)
+        if (table == TableKind.CALENDAR) {
+            val w = 96f / 7
+            for (i in 0..6) words(6f + i * w, 16f, w, 2)
+            for (row in 0..3) for (i in 0..6) {
+                box(7f + i * w, 24f + row * 11f, w - 2f, 9f, plain)
+                words(7f + i * w + 1f, 27f + row * 11f, w - 4f, 0)
+            }
+            // The legend
+            words(78f, 74f, 24f, 0)
+            words(48f, 74f, 24f, 0)
+            return@Canvas
+        }
+        // Columns as (left, width), the first one on the left
+        val columns = when (table) {
+            TableKind.PROGRESS -> listOf(6f to 12f, 18f to 18f, 36f to 18f, 54f to 36f, 90f to 12f)
+            TableKind.TIMETABLE -> listOf(6f to 20f, 26f to 20f, 46f to 20f, 66f to 20f, 86f to 16f)
+            else -> listOf(6f to 26f, 32f to 56f, 88f to 14f)
+        }
+        for (row in 0..5) columns.forEach { (x, w) ->
+            val y = 16f + row * 10f
+            box(x, y, w, 10f, plain)
+            words(x, y + 3.5f, w, if (row == 0) 2 else 0)
         }
     }
 }
@@ -199,7 +264,8 @@ private fun MoreBelow(modifier: Modifier = Modifier) {
 
 // The three tabs and the fonts under them; a tap chooses the font. The tabs stay while the list scrolls
 @Composable
-internal fun FontPicker(listModifier: Modifier = Modifier) {
+internal fun FontPicker(listModifier: Modifier = Modifier, samples: List<String> = SAMPLES, barem: Boolean = false,
+                        table: TableKind? = null) {
     val context = LocalContext.current
     // 0: the text, 1: the main title, 2: the column headers
     var part by remember { mutableStateOf(0) }
@@ -228,7 +294,7 @@ internal fun FontPicker(listModifier: Modifier = Modifier) {
         // The same look as the page tabs: a rounded bar with the chosen part raised out of it
         val shape = RoundedCornerShape(12.dp)
         Row(Modifier.fillMaxWidth().background(HeaderFill, shape).border(1.dp, Line, shape)) {
-            listOf("متن", "عنوان اصلی", "سرستون‌ها").forEachIndexed { i, label ->
+            (table?.tabs ?: listOf("متن", "عنوان اصلی", "سرستون‌ها")).forEachIndexed { i, label ->
                 val on = part == i
                 Box(Modifier.weight(1f).height(44.dp)
                     .then(if (on) Modifier.background(ButtonFill, shape).border(1.dp, Line, shape) else Modifier)
@@ -239,7 +305,8 @@ internal fun FontPicker(listModifier: Modifier = Modifier) {
                 }
             }
         }
-        PartSketch(part, Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp))
+        val middle = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp)
+        if (table != null) TableSketch(table, part, middle) else PartSketch(part, barem, middle)
 
         val scroll = rememberScrollState()
         // Where each row starts, and how tall it is
@@ -271,7 +338,7 @@ internal fun FontPicker(listModifier: Modifier = Modifier) {
                     RadioDot(chosen == id) { choose(id) }
                     Column(Modifier.weight(1f)) {
                         T(fontName(id), size = 12, color = Accent)
-                        FontPreview(id, sample = SAMPLES[part])
+                        FontPreview(id, sample = (table?.samples ?: samples)[part])
                     }
                     if (id in added) TrashButton {
                         File(fontFolder(context), id).delete()

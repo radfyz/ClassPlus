@@ -28,7 +28,7 @@ private fun palette(dark: Boolean) =
 // Draws the whole score list as one picture (right to left) and opens Android's share sheet.
 // Each row is a student (name or national code, as nameHeader says) and the score as shown.
 fun shareScores(context: Context, titles: List<String>, nameHeader: String, rows: List<Pair<String, String>>, dark: Boolean,
-                valueHeader: String = "نمره", chooser: String = "اشتراک‌گذاری نمره‌ها", svg: Boolean = false) {
+                valueHeader: String = "نمره", chooser: String = "اشتراک‌گذاری نمره‌ها", pdf: Boolean = false) {
     val colors = palette(dark)
     val width = 1080
     val margin = 40f
@@ -36,10 +36,10 @@ fun shareScores(context: Context, titles: List<String>, nameHeader: String, rows
     val row = 72f
     val top = margin + titles.size * line + 24f
     val height = (top + (rows.size + 1) * row + margin).toInt()
-    val canvas = Sheet(width, height, svg)
+    val canvas = Sheet(context, width, height, pdf)
     canvas.drawColor(colors.page)
     val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = ResourcesCompat.getFont(context, R.font.vazirmatn_text)
+        typeface = canvas.body
         color = colors.ink
         textAlign = Paint.Align.CENTER
     }
@@ -51,9 +51,11 @@ fun shareScores(context: Context, titles: List<String>, nameHeader: String, rows
         val fitted = TextUtils.ellipsize(value, text, room, TextUtils.TruncateAt.END).toString()
         canvas.drawText(fitted, center, y - (text.ascent() + text.descent()) / 2, text)
     }
+    text.typeface = canvas.title
     titles.forEachIndexed { i, title ->
         write(title, width / 2f, margin + i * line + line / 2, width - 2 * margin, if (i == 0) 42f else 36f)
     }
+    text.typeface = canvas.body
 
     // Column edges from left to right: score, name, row number (on the right)
     val left = margin
@@ -65,6 +67,7 @@ fun shareScores(context: Context, titles: List<String>, nameHeader: String, rows
     for (i in 0..rows.size) {
         val y = top + i * row
         if (i == 0 || i % 2 == 0) canvas.drawRect(left, y, right, y + row, fill)
+        text.typeface = if (i == 0) canvas.heading else canvas.body
         val (name, score) = if (i == 0) nameHeader to valueHeader else rows[i - 1]
         write(if (i == 0) "ردیف" else faNumber(i), (numberStart + right) / 2, y + row / 2, right - numberStart - 16f, 32f)
         write(name, (nameStart + numberStart) / 2, y + row / 2, numberStart - nameStart - 24f, 34f)
@@ -83,7 +86,7 @@ fun shareScores(context: Context, titles: List<String>, nameHeader: String, rows
 // Each row holds the name, one score per exam and the trend mark.
 internal fun shareProgress(context: Context, titles: List<String>, exams: List<String>,
                            rows: List<Triple<String, List<String>, String>>, dark: Boolean,
-                           svg: Boolean) {
+                           pdf: Boolean) {
     val colors = palette(dark)
     val margin = 40f
     val line = 64f
@@ -94,10 +97,10 @@ internal fun shareProgress(context: Context, titles: List<String>, exams: List<S
     val extra = (width - 2 * margin - widths.sum()) / maxOf(exams.size, 1)
     val top = margin + titles.size * line + 24f
     val bottom = top + (rows.size + 1) * row
-    val canvas = Sheet(width.toInt(), (bottom + margin).toInt(), svg)
+    val canvas = Sheet(context, width.toInt(), (bottom + margin).toInt(), pdf)
     canvas.drawColor(colors.page)
     val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = ResourcesCompat.getFont(context, R.font.vazirmatn_text)
+        typeface = canvas.body
         textAlign = Paint.Align.CENTER
     }
     val fill = Paint().apply { color = colors.band }
@@ -109,9 +112,11 @@ internal fun shareProgress(context: Context, titles: List<String>, exams: List<S
         val fitted = TextUtils.ellipsize(value, text, room, TextUtils.TruncateAt.END).toString()
         canvas.drawText(fitted, center, y - (text.ascent() + text.descent()) / 2, text)
     }
+    text.typeface = canvas.title
     titles.forEachIndexed { i, title ->
         write(title, width / 2f, margin + i * line + line / 2, width - 2 * margin, if (i == 0) 42f else 36f)
     }
+    text.typeface = canvas.body
 
     // Column edges, starting from the right
     val edges = mutableListOf(width - margin)
@@ -122,6 +127,7 @@ internal fun shareProgress(context: Context, titles: List<String>, exams: List<S
     for (i in 0..rows.size) {
         val y = top + i * row
         if (i == 0 || i % 2 == 0) canvas.drawRect(edges.last(), y, edges.first(), y + row, fill)
+        text.typeface = if (i == 0) canvas.heading else canvas.body
         val cells = if (i == 0) listOf("ردیف", "نام و نام خانوادگی") + exams + "روند"
             else rows[i - 1].let { (name, scores, trend) -> listOf(faNumber(i), name) + scores + trend }
         cells.forEachIndexed { j, value ->
@@ -141,77 +147,123 @@ internal fun shareProgress(context: Context, titles: List<String>, exams: List<S
 }
 
 // One day of a shared month
-internal class SharedDay(val number: String, val isClass: Boolean, val exam: Boolean, val plannedExam: Boolean)
+internal class SharedDay(val number: String, val isClass: Boolean, val exam: Boolean, val plannedExam: Boolean,
+                         val selected: Boolean, val today: Boolean)
 
-// Draws a month of the class calendar right to left, Saturday on the right, with the meaning of
-// the colors under it. Absences and the pace against the plan stay private and are left out.
-internal fun shareCalendar(context: Context, titles: List<String>, blanks: Int, days: List<SharedDay>, dark: Boolean,
-                           svg: Boolean) {
-    val colors = palette(dark)
-    val width = 1080
-    val margin = 40f
-    val line = 64f
-    val cell = (width - 2 * margin) / 7
-    val row = 110f
-    val top = margin + titles.size * line + 24f
-    val weeks = (blanks + days.size + 6) / 7
-    val bottom = top + line + weeks * row
-    val canvas = Sheet(width, (bottom + 2 * line + margin).toInt(), svg)
-    canvas.drawColor(colors.page)
-    val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = ResourcesCompat.getFont(context, R.font.vazirmatn_text)
-        textAlign = Paint.Align.CENTER
-    }
-    val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+// Draws the framed month just as it stands on the calendar page: header, days and legend inside the
+// rounded frame. Absences and the pace against the plan stay private and are left out.
+internal fun shareCalendar(context: Context, titles: List<String>, month: String, blanks: Int, days: List<SharedDay>, dark: Boolean,
+                           pdf: Boolean) {
+    // The colors of the app's dark and light themes
+    val page = if (dark) 0xFF151515.toInt() else 0xFFF7F6F2.toInt()
+    val ink = if (dark) 0xFFF0EFEB.toInt() else 0xFF1C1C1A.toInt()
+    val bar = if (dark) 0xFF2C2C2A.toInt() else 0xFFE4E3DE.toInt()
+    val frame = if (dark) 0xFF333331.toInt() else 0xFFD5D4CF.toInt()
+    val accent = Look.accentArgb(dark)
     val green = 0x5966BB6A
     val yellow = 0xFFFFEB3B.toInt()
 
-    fun write(value: String, center: Float, y: Float, size: Float, ink: Int = colors.ink) {
-        text.textSize = size
-        text.color = ink
-        val fitted = TextUtils.ellipsize(value, text, width - 2 * margin, TextUtils.TruncateAt.END).toString()
-        canvas.drawText(fitted, center, y - (text.ascent() + text.descent()) / 2, text)
+    // Sizes are the screen's dp, for a frame 336 dp wide with 8 dp around it
+    val width = 1080
+    val dp = width / 352f
+    val left = 8 * dp
+    val right = width - left
+    // The titles stand above the frame
+    val line = 64f
+    val top = 8 * dp + titles.size * line + 24f
+    val headerBottom = top + 36 * dp
+    val daysTop = headerBottom + 20 * dp
+    val daysBottom = daysTop + 6 * 40 * dp
+    val bottom = daysBottom + 52 * dp
+    val canvas = Sheet(context, width, (bottom + 8 * dp).toInt(), pdf)
+    canvas.drawColor(page)
+    val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    fun write(value: String, center: Float, y: Float, size: Float, color: Int = ink) {
+        text.textSize = size * dp
+        text.color = color
+        canvas.drawText(value, center, y - (text.ascent() + text.descent()) / 2, text)
     }
+
+    text.typeface = canvas.title
     titles.forEachIndexed { i, title ->
-        write(title, width / 2f, margin + i * line + line / 2, if (i == 0) 42f else 36f)
+        text.textSize = if (i == 0) 42f else 36f
+        text.color = ink
+        val fitted = TextUtils.ellipsize(title, text, right - left, TextUtils.TruncateAt.END).toString()
+        canvas.drawText(fitted, width / 2f, 8 * dp + i * line + line / 2 - (text.ascent() + text.descent()) / 2, text)
     }
+
+    val area = android.graphics.RectF(left, top, right, bottom)
+    canvas.startTable(area)
+    fill.color = bar
+    canvas.drawRect(left, top, right, headerBottom, fill)
+    text.typeface = canvas.title
+    write(month, width / 2f, (top + headerBottom) / 2, 17f)
+
+    val cell = (right - left - 16 * dp) / 7
+    val start = right - 8 * dp
+    text.typeface = canvas.heading
     listOf("ش", "ی", "د", "س", "چ", "پ", "ج").forEachIndexed { i, name ->
-        write(name, width - margin - (i + 0.5f) * cell, top + line / 2, 34f, colors.soft)
+        write(name, start - (i + 0.5f) * cell, headerBottom + 10 * dp, 12f, accent)
     }
+
+    text.typeface = canvas.body
     days.forEachIndexed { i, day ->
         val at = blanks + i
-        val x = width - margin - (at % 7 + 1) * cell
-        val y = top + line + (at / 7) * row
-        val box = android.graphics.RectF(x + 6f, y + 6f, x + cell - 6f, y + row - 6f)
+        val x = start - (at % 7 + 1) * cell
+        val y = daysTop + (at / 7) * 40 * dp
+        val box = android.graphics.RectF(x + 2 * dp, y + 2 * dp, x + cell - 2 * dp, y + 38 * dp)
         if (day.exam || day.isClass) {
             fill.style = Paint.Style.FILL
             fill.color = if (day.exam) yellow else green
-            canvas.drawRoundRect(box, 22f, 22f, fill)
+            canvas.drawRoundRect(box, 8 * dp, 8 * dp, fill)
         }
-        if (day.plannedExam) {
+        if (day.selected || day.plannedExam) {
             fill.style = Paint.Style.STROKE
-            fill.strokeWidth = 5f
-            fill.color = yellow
-            canvas.drawRoundRect(box, 22f, 22f, fill)
+            fill.strokeWidth = 2 * dp
+            fill.color = if (day.selected) 0xFF2979FF.toInt() else yellow
+            val line = android.graphics.RectF(box).apply { inset(dp, dp) }
+            canvas.drawRoundRect(line, 7 * dp, 7 * dp, fill)
         }
         // Fridays are faint, as on the screen
-        val ink = if (day.exam) Color.BLACK else if (at % 7 == 6) colors.ink and 0x00FFFFFF or 0x59000000 else colors.ink
-        write(day.number, box.centerX(), box.centerY(), 36f, ink)
+        val color = if (day.exam) Color.BLACK else if (at % 7 == 6) ink and 0x00FFFFFF or 0x59000000 else ink
+        write(day.number, box.centerX(), box.centerY(), 13f, color)
+        if (day.today) {
+            fill.style = Paint.Style.FILL
+            fill.color = color
+            canvas.drawRect(box.centerX() - 7 * dp, box.bottom - 4 * dp, box.centerX() + 7 * dp,
+                box.bottom - 2 * dp, fill)
+        }
     }
 
     // The legend, from the right
+    val middle = daysBottom + 22 * dp
     fill.style = Paint.Style.FILL
-    var right = width - margin
-    listOf(0xFF66BB6A.toInt() to "کلاس درس", yellow to "آزمون").forEach { (color, label) ->
-        val y = bottom + line
-        fill.color = color
-        canvas.drawCircle(right - 14f, y, 14f, fill)
-        text.textSize = 34f
-        val wide = text.measureText(label)
-        write(label, right - 40f - wide / 2, y, 34f)
-        right -= 40f + wide + 60f
+    text.textSize = 12 * dp
+    val lesson = "کلاس درس"
+    val exam = "آزمون"
+    var edge = right - 12 * dp
+    var wide = text.measureText(lesson)
+    fill.color = 0xFF66BB6A.toInt()
+    canvas.drawCircle(edge - 5 * dp, middle, 5 * dp, fill)
+    write(lesson, edge - 16 * dp - wide / 2, middle, 12f)
+    edge -= 16 * dp + wide + 24 * dp
+    wide = text.measureText(exam)
+    val pill = android.graphics.RectF(edge - 44 * dp - wide, middle - 18 * dp, edge, middle + 18 * dp)
+    if (days.any { it.selected && it.exam }) {
+        fill.color = yellow and 0x00FFFFFF or 0x4D000000
+        canvas.drawRoundRect(pill, 18 * dp, 18 * dp, fill)
     }
+    fill.style = Paint.Style.STROKE
+    fill.strokeWidth = 1.5f * dp
+    fill.color = yellow
+    canvas.drawRoundRect(pill, 18 * dp, 18 * dp, fill)
+    fill.style = Paint.Style.FILL
+    canvas.drawCircle(edge - 19 * dp, middle, 5 * dp, fill)
+    write(exam, edge - 30 * dp - wide / 2, middle, 12f)
 
+    canvas.endTable(area, Paint().apply { color = frame; strokeWidth = dp })
     canvas.send(context, "calendar", "اشتراک‌گذاری تقویم")
 }
 
@@ -222,7 +274,7 @@ internal class CellLine(val text: String, val soft: Boolean)
 // cells[day][period] holds the lines of that cell, empty when there is no lesson.
 internal fun shareTimetable(context: Context, titles: List<String>, days: List<String>,
                             cells: List<List<List<CellLine>>>, dark: Boolean, shadeEmpty: Boolean = false,
-                            fills: Map<Pair<Int, Int>, Int> = emptyMap(), legend: List<Pair<Int, String>> = emptyList(), svg: Boolean = false) {
+                            fills: Map<Pair<Int, Int>, Int> = emptyMap(), legend: List<Pair<Int, String>> = emptyList(), pdf: Boolean = false) {
     val colors = palette(dark)
     val columns = cells.maxOf { it.size }
     val margin = 40f
@@ -236,10 +288,10 @@ internal fun shareTimetable(context: Context, titles: List<String>, days: List<S
     val heights = cells.map { day -> maxOf(120f, (day.maxOfOrNull { it.size } ?: 0) * textLine + 28f) }
     val bottom = top + header + heights.sum()
     val legendHeight = if (legend.isEmpty()) 0f else 24f + legend.size * line
-    val canvas = Sheet(width, (bottom + legendHeight + margin).toInt(), svg)
+    val canvas = Sheet(context, width, (bottom + legendHeight + margin).toInt(), pdf)
     canvas.drawColor(colors.page)
     val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = ResourcesCompat.getFont(context, R.font.vazirmatn_text)
+        typeface = canvas.body
         textAlign = Paint.Align.CENTER
     }
     val fill = Paint().apply { color = colors.band }
@@ -251,9 +303,11 @@ internal fun shareTimetable(context: Context, titles: List<String>, days: List<S
         val fitted = TextUtils.ellipsize(value, text, room, TextUtils.TruncateAt.END).toString()
         canvas.drawText(fitted, center, y - (text.ascent() + text.descent()) / 2, text)
     }
+    text.typeface = canvas.title
     titles.forEachIndexed { i, title ->
         write(title, width / 2f, margin + i * line + line / 2, width - 2 * margin, if (i == 0) 42f else 36f)
     }
+    text.typeface = canvas.body
 
     val left = margin
     val right = width - margin
@@ -262,10 +316,12 @@ internal fun shareTimetable(context: Context, titles: List<String>, days: List<S
     canvas.startTable(table)
     canvas.drawRect(left, top, right, top + header, fill)
     canvas.drawRect(dayStart, top, right, bottom, fill)
+    text.typeface = canvas.heading
     write("روز", dayStart + dayWidth / 2, top + header / 2, dayWidth - 16f, 32f)
     for (i in 0 until columns)
         write("زنگ ${faNumber(i + 1)}", dayStart - (i + 0.5f) * cell, top + header / 2, cell - 16f, 32f)
 
+    text.typeface = canvas.body
     var y = top + header
     cells.forEachIndexed { day, periods ->
         val height = heights[day]

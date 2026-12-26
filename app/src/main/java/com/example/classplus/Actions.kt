@@ -182,15 +182,15 @@ internal fun IconPill(save: Boolean, modifier: Modifier = Modifier, enabled: Boo
 
 // Small rounded check box: blue with a thin white tick when on, grey outline when off
 @Composable
-internal fun TickBox(checked: Boolean) = Canvas(Modifier.size(16.dp)) {
+internal fun TickBox(checked: Boolean, off: Color = Color(0xFF3C3C3C)) = Canvas(Modifier.size(16.dp)) {
     val corner = CornerRadius(4.5.dp.toPx())
     if (checked) {
         drawRoundRect(Accent, cornerRadius = corner)
         // Dark on the pale accents of the dark theme, white on the deep ones of the light theme
         tick(if (Look.light) Color.White else Color(0xFF151515), 0.62f)
     } else {
-        val w = 1.dp.toPx()
-        drawRoundRect(Color(0xFF3C3C3C), Offset(w / 2, w / 2), androidx.compose.ui.geometry.Size(size.width - w, size.height - w),
+        val w = 1.5.dp.toPx()
+        drawRoundRect(off, Offset(w / 2, w / 2), androidx.compose.ui.geometry.Size(size.width - w, size.height - w),
             corner, style = Stroke(w))
     }
 }
@@ -215,30 +215,34 @@ internal fun RadioDot(selected: Boolean, onClick: () -> Unit) = Box(
     }
 }
 
-// The share mark; a tap asks whether the picture should be dark or light, and a PNG or an SVG
+// The share mark; a tap asks for a picture or a PDF (with its fonts), dark or light
 @Composable
-internal fun ThemedShareButton(allowed: () -> Boolean = { true }, web: (() -> Unit)? = null,
-                              share: (dark: Boolean, svg: Boolean) -> Unit) {
+internal fun ThemedShareButton(table: TableKind, allowed: () -> Boolean = { true }, web: (() -> Unit)? = null,
+                              share: (dark: Boolean, pdf: Boolean) -> Unit) {
     var asking by remember { mutableStateOf(false) }
-    var svg by remember { mutableStateOf(false) }
+    var pdf by remember { mutableStateOf(false) }
     ShareButton { if (allowed()) asking = true }
     if (asking) AlertDialog(
         onDismissRequest = { asking = false },
-        title = { T("اشتراک‌گذاری تصویر", size = 17) },
+        title = { T("اشتراک‌گذاری", size = 17) },
         text = {
             Column {
-                // SVG needs Android 8
-                if (android.os.Build.VERSION.SDK_INT >= 26) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(20.dp)) {
-                    listOf(false to "تصویر (PNG)", true to "وکتور (SVG)").forEach { (value, label) ->
-                        Row(Modifier.clickable { svg = value }, verticalAlignment = Alignment.CenterVertically) {
-                            RadioDot(svg == value) { svg = value }
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(20.dp)) {
+                    listOf(false to "تصویر (PNG)", true to "PDF").forEach { (value, label) ->
+                        Row(Modifier.clickable { pdf = value }, verticalAlignment = Alignment.CenterVertically) {
+                            RadioDot(pdf == value) { pdf = value }
                             T(label, size = 13)
                         }
                     }
                 }
-                Pill("تیره", Modifier.fillMaxWidth()) { asking = false; share(true, svg) }
+                if (pdf) {
+                    val height = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
+                    FontPicker(Modifier.heightIn(max = (height * 0.2f).dp), table = table)
+                    Spacer(Modifier.height(8.dp))
+                }
+                Pill("تیره", Modifier.fillMaxWidth()) { asking = false; share(true, pdf) }
                 Spacer(Modifier.height(8.dp))
-                Pill("روشن", Modifier.fillMaxWidth()) { asking = false; share(false, svg) }
+                Pill("روشن", Modifier.fillMaxWidth()) { asking = false; share(false, pdf) }
                 if (web != null) {
                     Spacer(Modifier.height(8.dp))
                     Pill("صفحه وب برای دانش‌آموزان", Modifier.fillMaxWidth()) { asking = false; web() }

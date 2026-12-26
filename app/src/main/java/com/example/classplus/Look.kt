@@ -33,6 +33,8 @@ internal object Look {
     private val dark = listOf(0xFF9E9E9E, 0xFF6FA8F0, 0xFF6FC28B, 0xFFE59A6F)
     private val pale = listOf(0xFF666666, 0xFF1F63B5, 0xFF237A45, 0xFFB4532A)
     val accentColor get() = Color((if (light) pale else dark)[accent.coerceIn(0, 3)])
+    // For a shared picture, whose theme is chosen apart from the screen's
+    fun accentArgb(night: Boolean) = (if (night) dark else pale)[accent.coerceIn(0, 3)].toInt()
 
     // Returns the context with the chosen text size, on top of the phone's own
     fun load(base: Context): Context {

@@ -20,8 +20,8 @@ android {
         //   MINOR: new features that keep everything working as before
         //   PATCH: bug fixes only
         // versionCode must always go up; it is MAJOR*10000 + MINOR*100 + PATCH (1.3.0 -> 10300).
-        versionCode = 28700
-        versionName = "2.87.0"
+        versionCode = 29101
+        versionName = "2.91.1"
     }
 
     // The same key on every build, so a new version installs over the old one
@@ -61,6 +61,7 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.06.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.9.0")
     implementation("androidx.core:core:1.13.1")

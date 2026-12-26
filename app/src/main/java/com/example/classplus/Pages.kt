@@ -61,25 +61,16 @@ private fun FilterChip(label: String, count: Int, selected: Boolean, onClick: ()
     }
 }
 
-// Three lines, each shorter than the one above; starts from the right in RTL
+// The same button as the sort button of the grade book
 @Composable
 private fun SortButton(current: RowSort, onPick: (RowSort) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    val color = Accent
     Box {
-        IconButton({ open = true }) {
-            Canvas(Modifier.size(20.dp)) {
-                listOf(1f, 0.66f, 0.33f).forEachIndexed { i, part ->
-                    val y = size.height * (0.2f + 0.3f * i)
-                    drawLine(color, androidx.compose.ui.geometry.Offset(size.width, y),
-                        androidx.compose.ui.geometry.Offset(size.width * (1 - part), y), 2.dp.toPx())
-                }
-            }
-        }
+        IconButton({ open = true }) { SortIcon() }
         DropdownMenu(open, { open = false }) {
             RowSort.values().forEach { sort ->
-                DropdownMenuItem({ T(if (sort == current) "✓ ${sort.label}" else sort.label, size = 13) },
-                    { open = false; onPick(sort) })
+                // The same rows as the sort menu of the grade book
+                MenuItem(selected = sort == current, text = { T(sort.label) }, onClick = { open = false; onPick(sort) })
             }
         }
     }
@@ -262,7 +253,7 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, openRost
         val canRecord = ready && !examsOnly && students.isNotEmpty() && date in marked && date !in graded
         val share: @Composable () -> Unit = {
             if (students.isNotEmpty()) Box {
-                ThemedShareButton { dark, svg ->
+                ThemedShareButton(TableKind.ATTENDANCE) { dark, pdf ->
                     shareScores(context, listOf("حضور و غیاب", "${shortSchool(school)}/ $className", shownDate),
                         "نام و نام خانوادگی",
                         students.map { s ->
@@ -272,7 +263,7 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, openRost
                                 else -> "حاضر"
                             }
                         },
-                        dark = dark, valueHeader = "وضعیت", chooser = "اشتراک‌گذاری حضور و غیاب", svg = svg)
+                        dark = dark, valueHeader = "وضعیت", chooser = "اشتراک‌گذاری حضور و غیاب", pdf = pdf)
                 }
             }
         }
@@ -306,8 +297,8 @@ fun Attendance(drafts: MutableMap<String, ClassList>, history: History, openRost
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(RowFilter.ALL to "همه", RowFilter.ABSENT to "غایب", RowFilter.LATE to "تأخیر",
-                        RowFilter.OFTEN to "پرغیبت", RowFilter.LAST_ABSENT to "غایب جلسهٔ قبل").forEach { (f, label) ->
+                    listOf(RowFilter.ALL to "همه", RowFilter.ABSENT to "غایب", RowFilter.LAST_ABSENT to "غایب جلسهٔ قبل",
+                        RowFilter.LATE to "تأخیر", RowFilter.OFTEN to "پرغیبت").forEach { (f, label) ->
                         FilterChip(label, students.count { passes(f, it.code) }, filter == f) { filter = f; picks++ }
                     }
                 }

@@ -504,7 +504,7 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
                 }
             }
             ExamFilesButton(exam.id, exam.title)
-            if (exists) ThemedShareButton(allowed = {
+            if (exists) ThemedShareButton(TableKind.SCORES, allowed = {
                 val bad = scores.values.any { wrong(it) }
                 if (bad) Toast.makeText(context, "نمره‌های قرمز بیشتر از سقف یا نادرست هستند.", Toast.LENGTH_LONG).show()
                 !bad
@@ -517,7 +517,7 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
                         Triple(s.nationalCode, "${s.first} ${s.last}",
                             if (v == ABSENT) "غایب" else if (v.isEmpty()) "ثبت نشده" else show(v))
                     })
-            }) { dark, svg ->
+            }) { dark, pdf ->
                 shareScores(context,
                     listOf(heading, listOf(exam.title, exam.subject).filter { it.isNotEmpty() }.joinToString("/ "),
                         "${showDate(exam.date)}  |  نمره از ${format(exam.max)}"),
@@ -527,7 +527,7 @@ private fun ScoreSheet(exams: List<Exam>, open: (Exam) -> Unit, heading: String,
                         val v = scores[s.code] ?: ""
                         // Same as the screen: the national code takes the place of the name
                         (if (showCode && s.nationalCode.isNotBlank()) s.nationalCode else "${s.first} ${s.last}") to if (v == ABSENT) "غایب" else if (v.isEmpty()) "-" else show(v)
-                    }, dark, svg = svg)
+                    }, dark, pdf = pdf)
             }
         }
         SearchBox(query) { query = it }

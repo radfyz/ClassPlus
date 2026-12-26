@@ -104,7 +104,7 @@ private fun SubjectButton(year: Int, school: String, className: String, changed:
 
 fun schoolYear(year: Int, month: Int, day: Int) = if (month * 100 + day >= YearStart.of(year)) year else year - 1
 
-private fun currentSchoolYear(): Int {
+internal fun currentSchoolYear(): Int {
     val c = android.icu.util.Calendar.getInstance(ULocale("fa_IR@calendar=persian"))
     return schoolYear(c.get(android.icu.util.Calendar.YEAR), c.get(android.icu.util.Calendar.MONTH) + 1,
         c.get(android.icu.util.Calendar.DAY_OF_MONTH))
@@ -284,9 +284,9 @@ fun Schedule(drafts: MutableMap<String, ClassList>, history: History, close: () 
         val label = "سال تحصیلی ${shownYear(year)} تا ${shownYear(year) + 1}"
         val ready = if (allSchools) selection.schools.isNotEmpty() else selection.school.isNotEmpty()
         val share: @Composable () -> Unit = {
-            if (ready) ThemedShareButton { dark, svg ->
+            if (ready) ThemedShareButton(TableKind.TIMETABLE) { dark, pdf ->
                 shareWeek(context, year, if (allSchools) selection.schools else listOf(selection.school), allSchools, dark,
-                    schoolFirst, schoolOnly, svg)
+                    schoolFirst, schoolOnly, pdf)
             }
         }
         // One row for both views, so the arrows stand at the same places
@@ -357,7 +357,7 @@ internal fun shortSchool(school: String) = school.removePrefix("دبیرستان
 
 // One school's timetable, or every school's in one table, as a picture
 private fun shareWeek(context: Context, year: Int, schools: List<String>, all: Boolean, dark: Boolean,
-                      schoolFirst: Boolean, schoolOnly: Boolean, svg: Boolean) {
+                      schoolFirst: Boolean, schoolOnly: Boolean, pdf: Boolean) {
     val weeks = schools.map { it to loadWeek(context, weekKey(year, it)) }
     val columns = weeks.maxOfOrNull { (_, week) -> Days.indices.maxOf { periodCount(week, it) } } ?: DEFAULT_PERIODS
     val days = shownDays(weeks)
@@ -391,7 +391,7 @@ private fun shareWeek(context: Context, year: Int, schools: List<String>, all: B
     shareTimetable(context,
         listOf("برنامهٔ هفتگی/ " + if (all) "همهٔ مدارس" else shortSchool(schools.first()),
             "سال تحصیلی ${faNumber(shownYear(year))} تا ${faNumber(shownYear(year) + 1)}"),
-        days.map { Days[it] }, cells, dark, shadeEmpty = all, fills = fills, legend = legend, svg = svg)
+        days.map { Days[it] }, cells, dark, shadeEmpty = all, fills = fills, legend = legend, pdf = pdf)
 }
 
 // The same table holding every school's lessons, for viewing only

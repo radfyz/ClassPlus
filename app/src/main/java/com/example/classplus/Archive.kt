@@ -87,6 +87,23 @@ private fun archiveNow(c: Context): Int {
     return added.size
 }
 
+// Every newly made yearly plan gets its own copy in the archive, where its Excel file can be taken
+internal fun archiveMade(c: Context, plan: Plan, school: String, className: String, year: Int) {
+    val entry = Archived("made${plan.id}", false, year, school, className, plan, emptySet())
+    saveArchive(c, loadArchive(c).filter { it.id != entry.id } + entry)
+}
+
+// A new plan is filled in after it is made, so its copy follows the edits of that school year.
+// A copy that was deleted from the archive stays deleted.
+internal fun refreshMade(c: Context, plan: Plan, year: Int) {
+    val all = loadArchive(c)
+    val id = "made${plan.id}"
+    if (all.none { it.id == id && it.year == year }) return
+    saveArchive(c, all.map {
+        if (it.id == id) it.copy(plan = plan, done = planDone(c, it.school, it.className, year)) else it
+    })
+}
+
 // Takes a plan out of the list and keeps it; classes that use it have no plan until it is brought back
 internal fun shelvePlan(c: Context, id: Long) {
     val plan = loadPlans(c).find { it.id == id } ?: return
@@ -225,12 +242,12 @@ internal fun PlanArchive(current: Plan?, changed: () -> Unit, close: () -> Unit)
                             .border(1.dp, Line, RoundedCornerShape(12.dp)).padding(10.dp)) {
                             T(a.plan.name, size = 15)
                             T("سال ${yearName(a.year)}، ${hours(a.plan)}", size = 12, color = Accent)
-                            if (!shelved) T("${shortSchool(a.school)}، ${a.className}، پیشرفت ${faNumber(progress(a))}٪",
+                            if (!shelved && a.school.isNotEmpty()) T("${shortSchool(a.school)}، ${a.className}، پیشرفت ${faNumber(progress(a))}٪",
                                 size = 12, color = Accent)
                             Row(Modifier.horizontalScroll(rememberScrollState())) {
                                 TextButton({ viewing = a }) { T("مشاهده", size = 13) }
                                 TextButton({ chosen = a.id; excel = false; asking = true }) { T("PDF", size = 13) }
-                                TextButton({ chosen = a.id; excel = true; asking = true }) { T("اکسل", size = 13) }
+                                TextButton({ chosen = a.id; excel = true; asking = true }) { T("xlsx", size = 13) }
                                 TextButton({
                                     savePlans(context, loadPlans(context) + a.plan.copy(id = System.currentTimeMillis(),
                                         name = a.plan.name + " (کپی)", items = a.plan.items.filter { it.id > 0 }))

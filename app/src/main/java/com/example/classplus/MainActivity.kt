@@ -1048,12 +1048,12 @@ internal object OpenPicker {
 
 // A hint sitting on the top right of a box's border, like the one of the password box
 @Composable
-internal fun BoxScope.FloatingHint(text: String) {
+internal fun BoxScope.FloatingHint(text: String, background: Color = PageBg) {
     T(text, Modifier.align(Alignment.TopStart).padding(start = 16.dp)
         .layout { m, c ->
             val label = m.measure(c.copy(minWidth = 0, minHeight = 0))
             layout(label.width, label.height) { label.place(0, -label.height / 2) }
-        }.background(PageBg).padding(horizontal = 4.dp), 11, Accent)
+        }.background(background).padding(horizontal = 4.dp), 11, Accent)
 }
 
 @Composable
